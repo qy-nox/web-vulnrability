@@ -2,6 +2,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: web-vulnerability-backend
+  namespace: web-vulnerability
 spec:
   selector:
     app: web-vulnerability-backend

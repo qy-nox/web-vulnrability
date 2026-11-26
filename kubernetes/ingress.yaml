@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web-vulnerability-backend
+  namespace: web-vulnerability
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: scanner.example.invalid
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: web-vulnerability-backend
+                port:
+                  number: 80
+          - path: /ws
+            pathType: Prefix
+            backend:
+              service:
+                name: web-vulnerability-backend
+                port:
+                  number: 80

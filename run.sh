@@ -8,83 +8,76 @@ HEALTH_CHECK_MAX_ATTEMPTS="${HEALTH_CHECK_MAX_ATTEMPTS:-40}"
 
 if [[ "${1:-}" == "--help" ]]; then
   echo "Usage: ./run.sh [--docker]"
-  echo "  (default)  Install backend deps (if needed) and run FastAPI locally on :8000"
-  echo "  --docker   Run dockerized stack (postgres -> backend -> frontend)"
+  echo "  (default)  Install backend deps and run FastAPI locally on :8000"
+  echo "  --docker   Build and run the complete Docker Compose stack"
   exit 0
 fi
 
 if [[ "${1:-}" == "--docker" ]]; then
-  if ! command -v docker >/dev/null 2>&1; then
-    echo "Docker is required but not installed." >&2
+  if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+    echo "Docker and a running Docker daemon are required." >&2
     exit 1
   fi
-
-  if ! docker info >/dev/null 2>&1; then
-    echo "Docker daemon is not running. Start Docker and retry." >&2
+  if [[ ! -f "${ROOT_DIR}/.env.example" ]]; then
+    echo "Missing required configuration template: ${ROOT_DIR}/.env.example" >&2
     exit 1
   fi
-
   if [[ ! -f "${ROOT_DIR}/.env" ]]; then
     cp "${ROOT_DIR}/.env.example" "${ROOT_DIR}/.env"
+    echo "Created .env from .env.example. Set POSTGRES_PASSWORD before retrying." >&2
+    exit 1
   fi
+  if grep -q '^POSTGRES_PASSWORD=$' "${ROOT_DIR}/.env"; then
+    echo "Set a strong POSTGRES_PASSWORD in .env before starting the stack." >&2
+    exit 1
+  fi
+  if [[ -z "${FRONTEND_PORT:-}" ]]; then
+    FRONTEND_PORT="$(sed -n 's/^FRONTEND_PORT=//p' "${ROOT_DIR}/.env" | head -n 1)"
+  fi
+  if [[ -z "${BACKEND_PORT:-}" ]]; then
+    BACKEND_PORT="$(sed -n 's/^BACKEND_PORT=//p' "${ROOT_DIR}/.env" | head -n 1)"
+  fi
+  FRONTEND_PORT="${FRONTEND_PORT:-3000}"
+  BACKEND_PORT="${BACKEND_PORT:-8000}"
 
-  echo "[1/7] Building backend and frontend images"
-  docker compose -f "${COMPOSE_FILE}" build backend frontend
-
-  echo "[2/7] Starting database"
-  docker compose -f "${COMPOSE_FILE}" up -d postgres
-
-  echo "[3/7] Starting backend API"
-  docker compose -f "${COMPOSE_FILE}" up -d backend
-
-  echo "[4/7] Starting frontend"
-  docker compose -f "${COMPOSE_FILE}" up -d frontend
-
-  echo "[5/7] Waiting for health checks"
+  docker compose -f "${COMPOSE_FILE}" up --build -d
   for service in postgres backend frontend; do
-    cid="$(docker compose -f "${COMPOSE_FILE}" ps -q "${service}")"
-    for ((i=0; i<HEALTH_CHECK_MAX_ATTEMPTS; i++)); do
-      state="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "${cid}")"
-      if [[ "${state}" == "healthy" || "${state}" == "running" ]]; then
+    container_id="$(docker compose -f "${COMPOSE_FILE}" ps -q "${service}")"
+    state="unknown"
+    for ((attempt = 0; attempt < HEALTH_CHECK_MAX_ATTEMPTS; attempt++)); do
+      if [[ -n "${container_id}" ]]; then
+        state="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' "${container_id}")"
+      else
+        state="not-created"
+      fi
+      if [[ "${state}" == "healthy" ]]; then
         break
       fi
       sleep 2
     done
-    if [[ "${state}" != "healthy" && "${state}" != "running" ]]; then
-      echo "Service '${service}' did not become healthy in time." >&2
+    if [[ "${state}" != "healthy" ]]; then
+      echo "Service '${service}' did not become healthy (last state: ${state})." >&2
       exit 1
     fi
   done
 
-  echo "[6/7] Initializing database schema"
-  docker compose -f "${COMPOSE_FILE}" exec -T backend python - <<'PY'
-from src.database.db_manager import InMemoryDBManager
-print(InMemoryDBManager().initialize_schema())
-PY
-
-  echo "[7/7] Verifying service connectivity"
-  python3 - <<'PY'
-import urllib.request
-import urllib.error
-checks = {
-    "frontend": "http://localhost:3000",
-    "backend": "http://localhost:8000/api/health",
-}
-for name, url in checks.items():
-    try:
-        with urllib.request.urlopen(url, timeout=10) as response:
-            print(f"{name}: {response.status}")
-    except urllib.error.URLError as exc:
-        raise SystemExit(f"{name} connectivity check failed for {url}: {exc}")
-PY
-
-  echo
-  echo "Frontend: http://localhost:3000"
-  echo "Backend:  http://localhost:8000"
-  echo "Docs:     http://localhost:8000/docs"
+  curl -fsS --max-time 10 "http://127.0.0.1:${FRONTEND_PORT}/" >/dev/null
+  curl -fsS --max-time 10 "http://127.0.0.1:${BACKEND_PORT}/api/health" >/dev/null
+  echo "Frontend: http://localhost:${FRONTEND_PORT}"
+  echo "Backend:  http://localhost:${BACKEND_PORT}"
+  echo "API docs: http://localhost:${BACKEND_PORT}/docs"
   exit 0
 fi
 
+if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)'; then
+  echo "Python 3.10 or newer is required." >&2
+  exit 1
+fi
+
 cd "${BACKEND_DIR}"
-python3 -m pip install -r requirements.txt
-PYTHONPATH=. uvicorn src.api.app:app --host 127.0.0.1 --port 8000 --reload
+PYTHON="${ROOT_DIR}/.venv/bin/python"
+if [[ ! -x "${PYTHON}" ]]; then
+  PYTHON="python3"
+fi
+"${PYTHON}" -m pip install -r requirements.txt
+PYTHONPATH=. "${PYTHON}" -m uvicorn src.api.app:app --host 127.0.0.1 --port "${BACKEND_PORT:-8000}" --reload

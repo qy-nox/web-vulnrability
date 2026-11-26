@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-vulnerability-config
+  namespace: web-vulnerability
+data:
+  ALLOW_UNVERIFIED_LOCAL_TARGETS: "false"
+  MAX_BATCH_TARGETS: "10"
+  MAX_SCAN_DURATION_SECONDS: "120"
+  MAX_CONCURRENT_SCANS: "5"
+  MAX_REQUESTS_PER_MINUTE: "30"
+  MAX_REDIRECTS: "5"
+  MAX_RESPONSE_BYTES: "65536"
+  ALLOWED_SCAN_PORTS: "[80,443]"
+  ALLOWED_ORIGINS: "[]"
