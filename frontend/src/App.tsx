@@ -1,40 +1,45 @@
 import React from "react";
 import ScannerInterface from "./components/ScannerInterface";
-import VulnerabilityDisplay, { type VulnerabilityItem } from "./components/VulnerabilityDisplay";
+import VulnerabilityDisplay from "./components/VulnerabilityDisplay";
 import ReportGenerator from "./components/ReportGenerator";
+import RealTimeMonitor from "./components/RealTimeMonitor";
 import "./styles.css";
 
 export default function App(): JSX.Element {
+  const [apiKey, setApiKey] = React.useState("");
   const [progress, setProgress] = React.useState(0);
   const [scanId, setScanId] = React.useState("");
-  const [vulnerabilities, setVulnerabilities] = React.useState<VulnerabilityItem[]>([]);
+  const [scanComplete, setScanComplete] = React.useState(false);
 
   const handleScanStarted = (id: string): void => {
-    setProgress(15);
     setScanId(id);
-  };
-
-  const handleProgress = (value: number): void => {
-    setProgress(Math.max(0, Math.min(100, value)));
-  };
-
-  const handleVulnerabilitiesLoaded = (items: VulnerabilityItem[]): void => {
-    setVulnerabilities(items);
-    setProgress(100);
+    setScanComplete(false);
+    setProgress(0);
   };
 
   return (
     <main className="container">
-      <h1>Web Vulnerability Scanner</h1>
-      <p className="subtle">Run 16 passive checks and review evidence-backed findings by severity and confidence.</p>
+      <header>
+        <h1>Passive Web Vulnerability Scanner</h1>
+        <p className="subtle">
+          Review evidence from 16 implemented passive checks. Authorized use only.
+        </p>
+      </header>
       <ScannerInterface
+        apiKey={apiKey}
         progress={progress}
+        onApiKeyChange={setApiKey}
         onScanStarted={handleScanStarted}
-        onProgress={handleProgress}
-        onVulnerabilitiesLoaded={handleVulnerabilitiesLoaded}
+        onProgress={setProgress}
+        onScanCompleted={() => setScanComplete(true)}
       />
-      <VulnerabilityDisplay scanId={scanId} vulnerabilities={vulnerabilities} />
-      <ReportGenerator scanId={scanId} vulnerabilities={vulnerabilities} />
+      <VulnerabilityDisplay
+        scanId={scanId}
+        apiKey={apiKey}
+        enabled={scanComplete}
+      />
+      <ReportGenerator scanId={scanId} apiKey={apiKey} enabled={scanComplete} />
+      <RealTimeMonitor apiKey={apiKey} />
     </main>
   );
 }

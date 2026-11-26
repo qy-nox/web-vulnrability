@@ -1,75 +1,60 @@
 import React from "react";
-import { type VulnerabilityItem } from "./VulnerabilityDisplay";
 
 type Props = {
   scanId: string;
-  vulnerabilities: VulnerabilityItem[];
+  apiKey: string;
+  enabled: boolean;
 };
 
-const download = (filename: string, body: string, type: string): void => {
-  const blob = new Blob([body], { type });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
-};
+type ReportFormat = "json" | "csv" | "html" | "pdf";
 
-export default function ReportGenerator({ scanId, vulnerabilities }: Props): JSX.Element {
-  const payload = {
-    scan_id: scanId,
-    generated_at: new Date().toISOString(),
-    findings_count: vulnerabilities.length,
-    vulnerabilities,
-  };
+export default function ReportGenerator({ scanId, apiKey, enabled }: Props): JSX.Element {
+  const [error, setError] = React.useState("");
+  const [loading, setLoading] = React.useState<ReportFormat | "">("");
 
-  const exportJson = (): void => {
-    download(`${scanId || "scan"}-report.json`, JSON.stringify(payload, null, 2), "application/json");
-  };
-
-  const exportCsv = (): void => {
-    const rows = vulnerabilities.map((item) => `${item.id},${item.title},${item.severity},${item.cvss_score}`);
-    download(`${scanId || "scan"}-report.csv`, `id,title,severity,cvss\n${rows.join("\n")}`, "text/csv");
-  };
-
-  const exportHtml = (): void => {
-    const content = `
-      <html><body><h1>Scan ${scanId}</h1><p>Findings: ${vulnerabilities.length}</p></body></html>
-    `;
-    download(`${scanId || "scan"}-report.html`, content, "text/html");
-  };
-
-  const exportPdf = (): void => {
-    const printable = window.open("", "_blank");
-    if (!printable) {
-      return;
+  const exportReport = async (format: ReportFormat): Promise<void> => {
+    setLoading(format);
+    setError("");
+    try {
+      const response = await fetch(
+        `/api/v1/report/${encodeURIComponent(scanId)}?format=${format}`,
+        { headers: { "X-API-Key": apiKey } },
+      );
+      if (!response.ok) {
+        throw new Error(`Report download failed (${response.status})`);
+      }
+      const report = await response.blob();
+      const objectUrl = URL.createObjectURL(report);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = `${scanId}-report.${format}`;
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (reportError) {
+      setError(reportError instanceof Error ? reportError.message : "Report download failed");
+    } finally {
+      setLoading("");
     }
-    printable.document.write(
-      `<html><body><h1>Scan ${scanId}</h1><p>Findings: ${vulnerabilities.length}</p><p>Use Print → Save as PDF.</p></body></html>`
-    );
-    printable.document.close();
-    printable.focus();
-    printable.print();
   };
 
   return (
     <section className="card">
-      <h2>Report Generation</h2>
+      <h2>Download server-generated report</h2>
       <div className="row">
-        <button type="button" onClick={exportHtml} disabled={!scanId}>
-          HTML
-        </button>
-        <button type="button" onClick={exportPdf} disabled={!scanId}>
-          PDF
-        </button>
-        <button type="button" onClick={exportJson} disabled={!scanId}>
-          JSON
-        </button>
-        <button type="button" onClick={exportCsv} disabled={!scanId}>
-          CSV
-        </button>
+        {(["html", "pdf", "json", "csv"] as const).map((format) => (
+          <button
+            type="button"
+            key={format}
+            onClick={() => void exportReport(format)}
+            disabled={!enabled || !apiKey || loading !== ""}
+          >
+            {loading === format ? "Preparing…" : format.toUpperCase()}
+          </button>
+        ))}
       </div>
+      {error && <p className="error" role="alert">{error}</p>}
     </section>
   );
 }
