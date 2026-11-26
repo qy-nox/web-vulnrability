@@ -10,7 +10,7 @@ class ReportGenerator:
             "executive_summary": {
                 "target": scan_output.get("target"),
                 "risk_score": scan_output.get("risk_score"),
-                "blocked": scan_output.get("blocked"),
+                "risk_flag": scan_output.get("risk_flag"),
             },
             "technical_details": scan_output,
             "compliance": map_to_compliance(findings_count),

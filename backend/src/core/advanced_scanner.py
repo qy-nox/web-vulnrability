@@ -1,134 +1,446 @@
-import hashlib
-from dataclasses import dataclass
-from typing import Dict, List
+import asyncio
+import copy
+import socket
+import ssl
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from typing import Any, Protocol
+from urllib.parse import urljoin, urlsplit
 
-from src.core.cvss_calculator import CVSSCalculator, CVSSVector
-from src.core.exploit_chain_analyzer import ExploitChainAnalyzer
-from src.core.ml_engine import MLEngine
-from src.scanners import (
-    advanced_injection,
-    api_security,
-    authentication_bypass,
-    business_logic,
-    cloud_security,
-    cloudflare_waf_bypass,
-    container_k8s,
-    cryptography,
-    dependencies,
-    file_upload,
-    information_disclosure,
-    javascript_dom,
-    network_analysis,
-    path_traversal,
-    server_side_rendering,
-    session_management,
-    ssl_tls,
-    ssrf,
-    tier10_compliance,
-    tier1_zeroday,
-    tier2_api_security,
-    tier3_cloud_infra,
-    tier4_ml_detection,
-    tier5_network_analysis,
-    tier6_client_side,
-    tier7_auth_session,
-    tier8_business_logic,
-    tier9_ssl_tls,
-    websocket,
-    xxe_deserialization,
-)
+import httpx
+
+from src.core.risk_scoring import score_findings
+
+
+@dataclass(frozen=True)
+class Finding:
+    check_id: str
+    title: str
+    severity: str
+    cwe: str
+    remediation: str
+    confidence: str
+    family: str
+    evidence: dict[str, str | int]
+
+
+@dataclass
+class ScanContext:
+    target: str
+    client: httpx.AsyncClient
+    max_response_bytes: int
+    root_response: httpx.Response | None = None
+
+    async def get(self, url: str) -> httpx.Response:
+        async with self.client.stream("GET", url, follow_redirects=False) as response:
+            data = bytearray()
+            async for chunk in response.aiter_bytes():
+                remaining = self.max_response_bytes - len(data)
+                data.extend(chunk[:remaining])
+                if len(chunk) > remaining or len(data) >= self.max_response_bytes:
+                    break
+            return httpx.Response(
+                status_code=response.status_code,
+                headers=response.headers,
+                content=bytes(data),
+                request=response.request,
+            )
+
+
+class Check(Protocol):
+    id: str
+    title: str
+    severity: str
+    cwe: str
+    remediation: str
+    family: str
+
+    async def run(self, context: ScanContext) -> list[Finding]: ...
+
+
+@dataclass(frozen=True)
+class PassiveCheck:
+    id: str
+    title: str
+    severity: str
+    cwe: str
+    remediation: str
+    family: str
+    kind: str
+    value: str = ""
+
+    async def run(self, context: ScanContext) -> list[Finding]:
+        if self.kind == "tls":
+            return await self._check_tls(context)
+        if self.kind == "exposed_path":
+            return await self._check_exposed_path(context)
+        response = await self._root_response(context)
+        if response is None:
+            return []
+        if self.kind == "header":
+            return self._check_header(context, response)
+        if self.kind == "cookie":
+            return self._check_cookie(context, response)
+        if self.kind == "cors":
+            return self._check_cors(context, response)
+        if self.kind == "banner":
+            return self._check_banner(context, response)
+        return []
+
+    async def _root_response(self, context: ScanContext) -> httpx.Response | None:
+        if context.root_response is None:
+            try:
+                context.root_response = await context.get(context.target)
+            except httpx.HTTPError:
+                return None
+        return context.root_response
+
+    def _finding(
+        self,
+        context: ScanContext,
+        response: httpx.Response,
+        observed: str,
+        *,
+        confidence: str = "high",
+        url: str | None = None,
+        response_status: str | int | None = None,
+    ) -> Finding:
+        return Finding(
+            check_id=self.id,
+            title=self.title,
+            severity=self.severity,
+            cwe=self.cwe,
+            remediation=self.remediation,
+            confidence=confidence,
+            family=self.family,
+            evidence={
+                "url": url or str(response.url),
+                "response_status": response_status if response_status is not None else response.status_code,
+                "observed": observed[:500],
+            },
+        )
+
+    def _check_header(self, context: ScanContext, response: httpx.Response) -> list[Finding]:
+        observed = response.headers.get(self.value)
+        if observed:
+            return []
+        return [self._finding(context, response, f"{self.value} header is absent")]
+
+    def _check_cookie(self, context: ScanContext, response: httpx.Response) -> list[Finding]:
+        cookies = response.headers.get_list("set-cookie")
+        if not cookies:
+            return []
+        missing = [
+            cookie
+            for cookie in cookies
+            if self.value.lower()
+            not in {attribute.partition("=")[0].strip().lower() for attribute in cookie.split(";")[1:]}
+        ]
+        if not missing:
+            return []
+        return [
+            self._finding(
+                context,
+                response,
+                f"Set-Cookie missing {self.value}: {'; '.join(missing)}",
+            )
+        ]
+
+    def _check_cors(self, context: ScanContext, response: httpx.Response) -> list[Finding]:
+        origin = response.headers.get("access-control-allow-origin", "")
+        credentials = response.headers.get("access-control-allow-credentials", "").lower() == "true"
+        request_origin = response.request.headers.get("origin", "")
+        if origin == "*" and credentials:
+            return [self._finding(context, response, "Access-Control-Allow-Origin: * with credentials")]
+        if request_origin and origin == request_origin and origin not in {"null", ""}:
+            return [self._finding(context, response, f"Origin reflected: {origin}", confidence="medium")]
+        return []
+
+    def _check_banner(self, context: ScanContext, response: httpx.Response) -> list[Finding]:
+        values = [
+            f"{name}: {response.headers[name]}"
+            for name in ("server", "x-powered-by")
+            if response.headers.get(name)
+        ]
+        if not values:
+            return []
+        return [self._finding(context, response, "; ".join(values), confidence="medium")]
+
+    async def _check_exposed_path(self, context: ScanContext) -> list[Finding]:
+        url = urljoin(context.target.rstrip("/") + "/", self.value.lstrip("/"))
+        try:
+            response = await context.get(url)
+        except httpx.HTTPError:
+            return []
+        body = response.text[:2000]
+        if response.status_code != 200:
+            return []
+        if self.value.endswith("robots.txt"):
+            sensitive = any(token in body.lower() for token in ("admin", "backup", ".env", ".git"))
+            if not sensitive:
+                return []
+        elif not body.strip():
+            return []
+        return [
+            self._finding(
+                context,
+                response,
+                f"GET returned content: {body[:300]!r}",
+                url=url,
+            )
+        ]
+
+    async def _check_tls(self, context: ScanContext) -> list[Finding]:
+        parsed = urlsplit(context.target)
+        if parsed.scheme != "https":
+            return []
+        host = parsed.hostname
+        if host is None:
+            return []
+        port = parsed.port or 443
+        try:
+            protocol, expires, cert_error = await asyncio.to_thread(_inspect_tls, host, port)
+        except (OSError, ssl.SSLError, ValueError):
+            return []
+        issues: list[str] = []
+        if protocol in {"TLSv1", "TLSv1.1", "SSLv3"}:
+            issues.append(f"deprecated protocol negotiated: {protocol}")
+        if expires is not None and expires <= datetime.now(timezone.utc):
+            issues.append(f"certificate expired: {expires.isoformat()}")
+        if cert_error:
+            issues.append(f"certificate validation failed: {cert_error}")
+        if not issues:
+            return []
+        response = httpx.Response(
+            status_code=(
+                context.root_response.status_code
+                if context.root_response is not None
+                else 0
+            ),
+            request=httpx.Request("GET", context.target),
+        )
+        return [
+            self._finding(
+                context,
+                response,
+                "; ".join(issues),
+                confidence="high",
+                url=context.target,
+                response_status=(
+                    context.root_response.status_code
+                    if context.root_response is not None
+                    else "no HTTP response (TLS handshake)"
+                ),
+            )
+        ]
+
+
+def _inspect_tls(host: str, port: int) -> tuple[str | None, datetime | None, str | None]:
+    context = ssl.create_default_context()
+    try:
+        with socket.create_connection((host, port), timeout=3) as raw:
+            with context.wrap_socket(raw, server_hostname=host) as connection:
+                certificate = connection.getpeercert()
+                not_after = certificate.get("notAfter")
+                expiry = (
+                    datetime.strptime(not_after, "%b %d %H:%M:%S %Y %Z").replace(tzinfo=timezone.utc)
+                    if not_after
+                    else None
+                )
+                return connection.version(), expiry, None
+    except ssl.SSLCertVerificationError as exc:
+        return None, None, str(exc)[:200]
+
+
+def _build_registry() -> list[Check]:
+    checks: list[Check] = []
+    header_checks = [
+        ("csp", "Content Security Policy missing", "content-security-policy", "medium", "CWE-693"),
+        ("hsts", "Strict Transport Security missing", "strict-transport-security", "medium", "CWE-319"),
+        ("xframe", "Frame protection header missing", "x-frame-options", "medium", "CWE-1021"),
+        ("xcontent", "Content type protection header missing", "x-content-type-options", "low", "CWE-693"),
+        ("referrer", "Referrer Policy missing", "referrer-policy", "low", "CWE-200"),
+        ("permissions", "Permissions Policy missing", "permissions-policy", "low", "CWE-693"),
+    ]
+    for check_id, title, header, severity, cwe in header_checks:
+        checks.append(
+            PassiveCheck(
+                id=f"headers.{check_id}",
+                title=title,
+                severity=severity,
+                cwe=cwe,
+                remediation=f"Configure the {header} response header for the application.",
+                family="security_headers",
+                kind="header",
+                value=header,
+            )
+        )
+    for flag, cwe in (("Secure", "CWE-614"), ("HttpOnly", "CWE-1004"), ("SameSite", "CWE-1275")):
+        checks.append(
+            PassiveCheck(
+                id=f"cookies.{flag.lower()}",
+                title=f"Cookie missing {flag} attribute",
+                severity="medium",
+                cwe=cwe,
+                remediation=f"Set the {flag} attribute on cookies that contain sensitive state.",
+                family="cookie_flags",
+                kind="cookie",
+                value=flag,
+            )
+        )
+    checks.extend(
+        [
+            PassiveCheck(
+                id="cors.misconfiguration",
+                title="Potentially unsafe CORS policy",
+                severity="high",
+                cwe="CWE-942",
+                remediation="Allow only explicitly trusted origins and avoid credentialed wildcard policies.",
+                family="cors",
+                kind="cors",
+            ),
+            PassiveCheck(
+                id="tls.basics",
+                title="TLS certificate or protocol issue",
+                severity="high",
+                cwe="CWE-295",
+                remediation="Use a currently supported TLS protocol and a valid certificate for the target hostname.",
+                family="tls",
+                kind="tls",
+            ),
+        ]
+    )
+    for path, check_id in (
+        ("/.git/HEAD", "exposed.git"),
+        ("/.env", "exposed.env"),
+        ("/robots.txt", "exposed.robots"),
+        ("/server-status", "exposed.server_status"),
+    ):
+        checks.append(
+            PassiveCheck(
+                id=check_id,
+                title=f"Potentially sensitive file exposed: {path}",
+                severity="high" if path != "/robots.txt" else "low",
+                cwe="CWE-200",
+                remediation=f"Restrict public access to {path} unless it is intentionally public.",
+                family="information_disclosure",
+                kind="exposed_path",
+                value=path,
+            )
+        )
+    checks.append(
+        PassiveCheck(
+            id="banner.disclosure",
+            title="Server or technology banner disclosed",
+            severity="low",
+            cwe="CWE-200",
+            remediation="Remove or minimize server and framework version headers.",
+            family="information_disclosure",
+            kind="banner",
+        )
+    )
+    return checks
 
 
 @dataclass
 class ScanResult:
     target: str
     total_checks: int
-    findings: List[Dict[str, str]]
-    blocked: bool
+    findings: list[dict[str, Any]]
+    risk_flag: bool
     risk_score: float
-    cvss_base: float
-    exploit_chain: List[str]
+    cvss_base: float | None
+    exploit_chain: list[str]
 
 
 class AdvancedScanner:
-    def __init__(self) -> None:
-        self._check_sources = [
-            tier1_zeroday,
-            tier2_api_security,
-            tier3_cloud_infra,
-            tier4_ml_detection,
-            tier5_network_analysis,
-            tier6_client_side,
-            tier7_auth_session,
-            tier8_business_logic,
-            tier9_ssl_tls,
-            tier10_compliance,
-            cloudflare_waf_bypass,
-            advanced_injection,
-            authentication_bypass,
-            business_logic,
-            api_security,
-            cloud_security,
-            xxe_deserialization,
-            container_k8s,
-            file_upload,
-            ssrf,
-            information_disclosure,
-            cryptography,
-            dependencies,
-            websocket,
-            javascript_dom,
-            session_management,
-            path_traversal,
-            server_side_rendering,
-            network_analysis,
-            ssl_tls,
-        ]
-        self.checks = self._load_checks()
-        self.ml_engine = MLEngine()
-        self.cvss = CVSSCalculator()
-        self.chain = ExploitChainAnalyzer()
+    def __init__(
+        self,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        timeout: float = 5.0,
+        max_redirects: int = 0,
+        max_response_bytes: int = 65_536,
+        user_agent: str = "AuthorizedPassiveScanner/1.0",
+    ) -> None:
+        self.registry = _build_registry()
+        self.checks = self.registry
+        self.transport = transport
+        self.timeout = timeout
+        self.max_redirects = max_redirects
+        self.max_response_bytes = max_response_bytes
+        self.user_agent = user_agent
 
-    def _load_checks(self) -> List[Dict[str, str]]:
-        checks: List[Dict[str, str]] = []
-        for source in self._check_sources:
-            checks.extend(source.build_checks())
-        return checks
-
-    def checks_summary(self) -> Dict[str, object]:
-        by_tier: Dict[str, int] = {}
-        for check in self.checks:
-            by_tier[check["tier"]] = by_tier.get(check["tier"], 0) + 1
+    def checks_summary(self) -> dict[str, int]:
         return {
-            "total_checks": len(self.checks),
-            "tier_count": len(by_tier),
-            "checks_by_tier": by_tier,
+            "implemented_count": len(self.registry),
+            "planned_count": 0,
+            "total_checks": len(self.registry),
         }
 
-    def scan_target(self, target: str) -> ScanResult:
-        digest = hashlib.sha256(target.encode("utf-8")).hexdigest()
-        findings: List[Dict[str, str]] = []
-        for check in self.checks:
-            seed = int(hashlib.md5(f"{digest}:{check['id']}".encode("utf-8")).hexdigest(), 16)
-            if seed % 211 == 0:
-                findings.append(check)
-            if len(findings) >= 25:
-                break
+    async def scan_target(self, target: str) -> ScanResult:
+        checked_target = target
+        findings: list[Finding] = []
+        async with httpx.AsyncClient(
+            transport=self.transport,
+            timeout=self.timeout,
+            follow_redirects=False,
+            headers={
+                "User-Agent": self.user_agent,
+                "Origin": "https://scanner-origin.invalid",
+            },
+        ) as client:
+            context = ScanContext(
+                target=checked_target,
+                client=client,
+                max_response_bytes=self.max_response_bytes,
+            )
+            for _ in range(self.max_redirects + 1):
+                try:
+                    response = await context.get(checked_target)
+                except httpx.HTTPError:
+                    break
+                context.root_response = response
+                if response.status_code not in {301, 302, 303, 307, 308}:
+                    break
+                location = response.headers.get("location")
+                if not location:
+                    break
+                checked_target = urljoin(checked_target, location)
+                context.target = checked_target
+            for check in self.registry:
+                findings.extend(await check.run(context))
 
-        ml_signal = self.ml_engine.evaluate_target(target)
-        cvss_score = self.cvss.calculate_base_score(CVSSVector())
-        risk = min(10.0, round((len(findings) / 3) + (ml_signal.anomaly_score * 2), 2))
-        blocked = risk >= 7 or any(f["severity"] == "critical" for f in findings)
-
+        serialized = [asdict(finding) for finding in findings]
+        risk = score_findings(serialized)
+        chains = _derive_chains(findings)
         return ScanResult(
             target=target,
-            total_checks=len(self.checks),
-            findings=findings,
-            blocked=blocked,
+            total_checks=len(self.registry),
+            findings=copy.deepcopy(serialized),
+            risk_flag=risk >= 7.0 or any(item.severity == "critical" for item in findings),
             risk_score=risk,
-            cvss_base=cvss_score,
-            exploit_chain=self.chain.suggest_chain(findings),
+            cvss_base=None,
+            exploit_chain=chains,
         )
+
+
+def _derive_chains(findings: list[Finding]) -> list[str]:
+    families = {finding.family for finding in findings}
+    rules = [
+        (
+            {"information_disclosure", "cookie_flags"},
+            ["sensitive-file-exposure", "weak-cookie-controls"],
+        ),
+        (
+            {"cors", "cookie_flags"},
+            ["unsafe-cross-origin-policy", "weak-cookie-controls"],
+        ),
+    ]
+    for required, chain in rules:
+        if required.issubset(families):
+            return chain
+    return []
 
 
 SCANNER = AdvancedScanner()

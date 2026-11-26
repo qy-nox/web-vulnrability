@@ -5,7 +5,7 @@ from src.api.routes import router as api_router
 from src.api.websocket import router as ws_router
 from src.core.advanced_scanner import SCANNER
 
-app = FastAPI(title="Enterprise Web Vulnerability Detection & Blocking System")
+app = FastAPI(title="Passive Web Vulnerability Scanner")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
@@ -21,7 +21,7 @@ app.include_router(ws_router)
 def root() -> dict:
     summary = SCANNER.checks_summary()
     return {
-        "name": "Advanced Enterprise Vulnerability Detection",
+        "name": "Passive Web Vulnerability Scanner",
         "version": "1.0.0",
         "checks": summary["total_checks"],
         "tiers": summary["tier_count"],

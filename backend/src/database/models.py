@@ -8,7 +8,7 @@ class ScanRecord:
     id: str
     target: str
     risk_score: float
-    blocked: bool
+    risk_flag: bool
     created_at: datetime
     findings: List[dict]
 
@@ -22,8 +22,8 @@ class VulnerabilityRecord:
     severity: str
     vulnerability_type: str
     confidence: str
-    cwe: str
-    cvss: float
+    cwe: str | None
+    cvss: float | None
     parameter: str
     poc: str
     remediation: str
@@ -35,7 +35,7 @@ class ResultRecord:
     scan_id: str
     target: str
     risk_score: float
-    blocked: bool
+    risk_flag: bool
     findings_count: int
     created_at: datetime
 

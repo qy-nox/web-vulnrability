@@ -26,7 +26,7 @@ export default function App(): JSX.Element {
   return (
     <main className="container">
       <h1>Web Vulnerability Scanner</h1>
-      <p className="subtle">Run 3000+ checks and review findings by severity, type, and confidence.</p>
+      <p className="subtle">Run 16 passive checks and review evidence-backed findings by severity and confidence.</p>
       <ScannerInterface
         progress={progress}
         onScanStarted={handleScanStarted}

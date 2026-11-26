@@ -1,13 +1,8 @@
-# Advanced Enterprise Web Vulnerability Detection & Blocking System
+# Passive Web Vulnerability Scanner
 
-This repository includes an enterprise-grade scaffold for a web vulnerability platform with:
+This project is an early-stage, passive web scanner. Its backend currently implements **16 checks** for security headers, cookie attributes, CORS responses, TLS certificate/protocol basics, selected exposed files, and server/technology banners. Checks use GET requests and report observations with evidence; they do not attempt exploitation, perform blocking, or detect zero-days.
 
-- **3900+ checks** across foundational + advanced scanner modules (zero-day, API, cloud, ML, network, client-side, auth/session, business logic, SSL/TLS, compliance, CloudFlare/WAF bypass, XXE/deserialization, SSRF, dependencies, WebSocket, JavaScript/DOM and more)
-- **FastAPI backend** with single and batch scan endpoints
-- **Real-time monitoring stub** using WebSocket alerts
-- **Risk scoring + CVSS base score + exploit chain suggestion**
-- **Compliance mapping** for HIPAA/GDPR/PCI-DSS/ISO 27001
-- **Professional dashboard scaffold** (React TypeScript components + mock enterprise UI page)
+Scanning is intended only for systems you own or are explicitly authorized to test. Target authorization and network safety controls are described in the API and deployment documentation as they are implemented.
 
 ## Project Structure
 
@@ -86,7 +81,7 @@ Services:
 - `POST /api/v1/scan`
 - `POST /api/v1/scan/batch`
 - `GET /api/v1/scans`
-- `WS /ws/alerts`
+- `WS /ws/alerts` (monitoring endpoint; event delivery is not yet implemented)
 
 ## Testing
 
