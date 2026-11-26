@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -14,6 +15,9 @@ class ScannerConfig(BaseSettings):
     allowed_scan_ports: list[int] = Field(default_factory=lambda: [80, 443])
     allow_unverified_local_targets: bool = False
     allowed_origins: list[str] = Field(default_factory=list)
+    api_key_hashes: dict[str, Literal["admin", "analyst", "read-only"]] = Field(
+        default_factory=dict
+    )
 
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parents[3] / ".env",

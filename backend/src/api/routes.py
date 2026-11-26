@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, HttpUrl
 
 from src.api.rate_limit import enforce_rate_limit
+from src.api.auth import Principal, require_auth, require_roles
 from src.core.advanced_scanner import SCANNER
 from src.database.db_manager import InMemoryDBManager
 from src.reporting.report_generator import ReportGenerator
@@ -47,7 +48,7 @@ def health() -> dict[str, str]:
 
 @router.get("/api/v1/checks/summary")
 @router.get("/api/checks/summary")
-def checks_summary() -> dict[str, int]:
+def checks_summary(_: Principal = Depends(require_auth)) -> dict[str, int]:
     return SCANNER.checks_summary()
 
 
@@ -84,6 +85,7 @@ async def _run_scan(url: str, verification_token: str | None) -> dict[str, Any]:
 async def scan(
     request: ScanRequest,
     _: None = Depends(enforce_rate_limit),
+    __: Principal = Depends(require_roles("admin", "analyst")),
 ) -> dict[str, Any]:
     return await _run_scan(str(request.url), request.verification_token)
 
@@ -92,6 +94,7 @@ async def scan(
 async def scan_batch(
     request: BatchScanRequest,
     _: None = Depends(enforce_rate_limit),
+    __: Principal = Depends(require_roles("admin", "analyst")),
 ) -> dict[str, Any]:
     outputs: list[dict[str, Any]] = []
     for url in request.urls:
@@ -109,7 +112,7 @@ async def scan_batch(
 
 
 @router.get("/api/v1/scans")
-def list_scans() -> dict[str, Any]:
+def list_scans(_: Principal = Depends(require_auth)) -> dict[str, Any]:
     records = DB.list_scans()
     return {
         "count": len(records),
@@ -128,7 +131,7 @@ def list_scans() -> dict[str, Any]:
 
 @router.get("/api/v1/scan/{scan_id}")
 @router.get("/api/scan/{scan_id}")
-def get_scan(scan_id: str) -> dict[str, Any]:
+def get_scan(scan_id: str, _: Principal = Depends(require_auth)) -> dict[str, Any]:
     record = DB.get_scan(scan_id)
     if record is None:
         raise HTTPException(status_code=404, detail="Scan not found")
@@ -145,7 +148,10 @@ def get_scan(scan_id: str) -> dict[str, Any]:
 
 @router.get("/api/v1/vulnerabilities")
 @router.get("/api/vulnerabilities")
-def list_vulnerabilities(severity: str | None = Query(default=None)) -> dict[str, Any]:
+def list_vulnerabilities(
+    severity: str | None = Query(default=None),
+    _: Principal = Depends(require_auth),
+) -> dict[str, Any]:
     if severity and severity.lower() not in ALLOWED_SEVERITIES:
         raise HTTPException(status_code=400, detail="severity must be one of critical/high/medium/low")
     rows = DB.list_vulnerabilities()
@@ -175,7 +181,7 @@ def list_vulnerabilities(severity: str | None = Query(default=None)) -> dict[str
 
 @router.get("/api/v1/report/{scan_id}")
 @router.get("/api/report/{scan_id}")
-def get_report(scan_id: str) -> dict[str, Any]:
+def get_report(scan_id: str, _: Principal = Depends(require_auth)) -> dict[str, Any]:
     record = DB.get_scan(scan_id)
     if record is None:
         raise HTTPException(status_code=404, detail="Scan not found")
@@ -192,7 +198,7 @@ def get_report(scan_id: str) -> dict[str, Any]:
 
 @router.get("/api/v1/results")
 @router.get("/api/results")
-def get_results() -> dict[str, Any]:
+def get_results(_: Principal = Depends(require_auth)) -> dict[str, Any]:
     rows = DB.list_results()
     return {
         "count": len(rows),

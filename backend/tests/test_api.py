@@ -1,10 +1,17 @@
+from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 
 from src.api.app import app
 from src.api import routes
+from src.api import auth
 from src.core.advanced_scanner import ScanResult
 
-client = TestClient(app)
+ADMIN_KEY = "unit-test-admin-key"
+READ_ONLY_KEY = "unit-test-read-only-key"
+auth.API_KEY_HASHES[auth.hash_api_key(ADMIN_KEY)] = "admin"
+auth.API_KEY_HASHES[auth.hash_api_key(READ_ONLY_KEY)] = "read-only"
+client = TestClient(app, headers={"X-API-Key": ADMIN_KEY})
+unauthenticated_client = TestClient(app)
 
 
 def _result(target: str) -> ScanResult:
@@ -35,7 +42,7 @@ def _result(target: str) -> ScanResult:
 
 
 def test_health_and_checks_summary_endpoints() -> None:
-    response = client.get("/api/v1/health")
+    response = unauthenticated_client.get("/api/v1/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
 
@@ -45,6 +52,38 @@ def test_health_and_checks_summary_endpoints() -> None:
         "planned_count": 0,
         "total_checks": 16,
     }
+
+
+def test_api_key_authentication_and_role_restrictions() -> None:
+    assert unauthenticated_client.get("/api/v1/checks/summary").status_code == 401
+    assert unauthenticated_client.get(
+        "/api/v1/checks/summary",
+        headers={"X-API-Key": "invalid-key"},
+    ).status_code == 401
+    assert unauthenticated_client.get(
+        "/api/v1/checks/summary",
+        headers={"X-API-Key": ADMIN_KEY},
+    ).status_code == 200
+    assert unauthenticated_client.get(
+        "/api/v1/results",
+        headers={"X-API-Key": READ_ONLY_KEY},
+    ).status_code == 200
+    assert unauthenticated_client.post(
+        "/api/v1/scan",
+        headers={"X-API-Key": READ_ONLY_KEY},
+        json={"url": "https://example.com"},
+    ).status_code == 403
+
+
+def test_websocket_requires_api_key() -> None:
+    try:
+        with unauthenticated_client.websocket_connect("/ws/alerts"):
+            raise AssertionError("unauthenticated WebSocket unexpectedly connected")
+    except WebSocketDisconnect as exc:
+        assert exc.code == 4401
+
+    with client.websocket_connect(f"/ws/alerts?api_key={ADMIN_KEY}") as websocket:
+        assert websocket.receive_json()["event"] == "connected"
 
 
 def test_scan_and_results_endpoints(monkeypatch) -> None:
