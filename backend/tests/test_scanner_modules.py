@@ -1,6 +1,5 @@
 from importlib import import_module
 
-
 MODULE_NAMES = [
     "cloudflare_waf_bypass",
     "advanced_injection",

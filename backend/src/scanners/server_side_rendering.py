@@ -1,5 +1,3 @@
-from typing import Dict, List
-
 from src.scanners.module_checks import build_checks_for_module
 
 MODULE_CODE = "SERVER_SIDE_RENDERING"
@@ -8,11 +6,15 @@ CHECK_COUNT = 100
 PAYLOADS = ["{{7*7}}", "${7*7}", "#{7*7}"]
 DETECTION_PATTERNS = ["ssti-vector", "expression-language-injection", "response-smuggling-signal"]
 EXPLOITATION_TECHNIQUES = ["template-context-breakout", "header-desync", "render-pipeline-abuse"]
-REMEDIATION_SUGGESTIONS = ["disable-unsafe-template-eval", "strict-header-parsing", "sandbox-render-context"]
+REMEDIATION_SUGGESTIONS = [
+    "disable-unsafe-template-eval",
+    "strict-header-parsing",
+    "sandbox-render-context",
+]
 TEST_CASES = ["server-rendered-page", "email-template-render", "pdf-template-render"]
 
 
-def build_checks() -> List[Dict[str, str]]:
+def build_checks() -> list[dict[str, str]]:
     return build_checks_for_module(
         MODULE_CODE,
         MODULE_TIER,
@@ -23,4 +25,3 @@ def build_checks() -> List[Dict[str, str]]:
         REMEDIATION_SUGGESTIONS,
         TEST_CASES,
     )
-

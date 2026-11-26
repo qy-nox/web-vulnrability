@@ -2,7 +2,6 @@ import asyncio
 
 import httpx
 import pytest
-
 from src.core.advanced_scanner import ScanContext
 from src.utils import url_guard
 from src.utils.url_guard import (
@@ -43,7 +42,7 @@ def test_url_guard_rejects_unsupported_scheme_and_port() -> None:
         asyncio.run(validate_url("http://example.test:8080"))
 
 
-def test_connect_time_dns_rebinding_is_rejected(monkeypatch) -> None:
+def test_connect_time_dns_rebinding_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     backend = PinnedNetworkBackend()
     backend.approve(ResolvedTarget("target.example", 80, frozenset({"93.184.216.34"})))
 
@@ -55,7 +54,9 @@ def test_connect_time_dns_rebinding_is_rejected(monkeypatch) -> None:
         asyncio.run(backend.connect_tcp("target.example", 80))
 
 
-def test_each_redirect_target_is_resolved_before_request(monkeypatch) -> None:
+def test_each_redirect_target_is_resolved_before_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     calls: list[str] = []
     requests: list[str] = []
 
@@ -120,11 +121,11 @@ def test_ownership_requires_token_unless_local_dev_override() -> None:
 
 def test_safe_transport_connects_only_to_prevalidated_loopback() -> None:
     async def verify_transport() -> None:
-        async def handle_connection(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        async def handle_connection(
+            reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+        ) -> None:
             await reader.readuntil(b"\r\n\r\n")
-            writer.write(
-                b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
-            )
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
             await writer.drain()
             writer.close()
             await writer.wait_closed()

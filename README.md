@@ -1,91 +1,53 @@
 # Passive Web Vulnerability Scanner
 
-This project is an early-stage, passive web scanner. Its backend currently implements **16 checks** for security headers, cookie attributes, CORS responses, TLS certificate/protocol basics, selected exposed files, and server/technology banners. Checks use GET requests and report observations with evidence; they do not attempt exploitation, perform blocking, or detect zero-days.
+An authorized-use-only passive scanner with **16 implemented checks** for security headers, cookie attributes, CORS, TLS basics, selected exposed files, and server/technology banners. The checks make bounded HTTP `GET` requests and report observations with evidence; they do not exploit vulnerabilities, modify target state, block traffic, or detect zero-days. The remaining legacy scanner modules are not registered and are excluded from the implemented-check count.
 
-Scanning is intended only for systems you own or are explicitly authorized to test. Target authorization and network safety controls are described in the API and deployment documentation as they are implemented.
+## Authorized use only
 
-## Project Structure
+Scan only systems you own or have explicit permission to assess. Before a scan, prove control of the target with a token served from `/.well-known/scanner-verify.txt` or a matching DNS TXT record. Private, loopback, link-local, reserved, and multicast addresses are rejected by default, DNS is revalidated at connection time, and redirects are checked individually. `ALLOW_UNVERIFIED_LOCAL_TARGETS` is a development-only loopback exception and is off by default.
 
-```text
-web-vulnrability/
-├── backend/
-│   ├── src/
-│   │   ├── core/
-│   │   ├── scanners/
-│   │   ├── firewall/
-│   │   ├── api/
-│   │   ├── reporting/
-│   │   ├── database/
-│   │   ├── utils/
-│   │   └── risk_helpers/
-│   ├── tests/
-│   ├── requirements.txt
-│   ├── Dockerfile
-│   └── docker-compose.yml
-├── frontend/
-│   ├── src/components/
-│   ├── package.json
-│   ├── tsconfig.json
-│   ├── Dockerfile
-│   └── mock_dashboard.html
-├── kubernetes/
-├── docs/
-└── docker-compose.yml
-```
+## Run with Docker Compose
 
-## Setup
-
-### Linux/macOS
+Copy `.env.example` to `.env`, set a strong `POSTGRES_PASSWORD`, and configure at least one API-key hash as described in [Quick Start](QUICK_START.md). Then run:
 
 ```bash
-chmod +x scripts/setup.sh run.sh
+docker compose up --build
+```
+
+The dashboard is at `http://localhost:3000`; the API is proxied through it. The backend is also published at `http://localhost:8000` by default, and OpenAPI docs are at `/docs`.
+
+## Local development
+
+```bash
 ./scripts/setup.sh
-```
-
-### Windows (PowerShell/CMD)
-
-```bat
-python -m pip install -r backend\requirements.txt
-cd frontend && npm install && cd ..
-```
-
-## Run
-
-### Local backend (recommended)
-
-```bash
 ./run.sh
 ```
 
-Windows:
+Use Python 3.12 and Node.js compatible with the Vite version in `frontend/package-lock.json`. See [Quick Start](QUICK_START.md) for environment configuration and authentication.
 
-```bat
-run.bat
-```
+## API and implementation
 
-### Docker stack (frontend + backend + database)
+- API reference, authentication, asynchronous scan flow, and pagination: [API_REFERENCE.md](API_REFERENCE.md)
+- Implemented detection coverage and limitations: [VULNERABILITY_DETECTION.md](VULNERABILITY_DETECTION.md)
+- Operational help: [TROUBLESHOOTING.md](TROUBLESHOOTING.md)
+- Security reporting: [SECURITY.md](SECURITY.md)
 
-```bash
-./run.sh --docker
-```
+The versioned API is under `/api/v1`. Existing `/api/*` aliases are deprecated and add a `Deprecation: true` response header. `GET /api/v1/health` is public; other API routes require an API key. The WebSocket endpoint is `/ws/alerts`.
 
-Services:
-- Frontend: `http://localhost:3000`
-- Backend: `http://localhost:8000`
-- API docs: `http://localhost:8000/docs`
-
-## Key API Endpoints
-
-- `GET /api/v1/health`
-- `GET /api/v1/checks/summary`
-- `POST /api/v1/scan`
-- `POST /api/v1/scan/batch`
-- `GET /api/v1/scans`
-- `WS /ws/alerts` (monitoring endpoint; event delivery is not yet implemented)
-
-## Testing
+## Tests and checks
 
 ```bash
 cd backend
-PYTHONPATH=. pytest -q
+PYTHONPATH=. pytest --cov=src
+cd ../frontend
+npm ci
+npm run lint
+npm test
+npm run build
 ```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for Ruff, mypy, and CI commands.
+
+## License
+
+MIT; see [LICENSE](LICENSE).

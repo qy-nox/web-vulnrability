@@ -1,17 +1,14 @@
-from typing import Dict, List
-
-
 def build_checks_for_module(
     module_code: str,
     module_tier: str,
     check_count: int,
-    payloads: List[str],
-    detection_patterns: List[str],
-    exploitation_techniques: List[str],
-    remediation_suggestions: List[str],
-    test_cases: List[str],
-) -> List[Dict[str, str]]:
-    checks: List[Dict[str, str]] = []
+    payloads: list[str],
+    detection_patterns: list[str],
+    exploitation_techniques: list[str],
+    remediation_suggestions: list[str],
+    test_cases: list[str],
+) -> list[dict[str, str]]:
+    checks: list[dict[str, str]] = []
     severities = ["critical", "high", "medium", "low"]
     for index in range(1, check_count + 1):
         payload = payloads[(index - 1) % len(payloads)]

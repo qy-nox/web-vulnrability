@@ -23,6 +23,7 @@ REPORTER = ReportGenerator()
 ALLOWED_SEVERITIES = {"critical", "high", "medium", "low"}
 logger = logging.getLogger(__name__)
 SCAN_SEMAPHORE = asyncio.Semaphore(CONFIG.max_concurrent_scans)
+__all__ = ["DB", "SCANNER", "router"]
 
 
 def _utc_iso(value: datetime | None) -> str | None:
@@ -141,9 +142,7 @@ async def _execute_scan(scan_id: str, target: str) -> None:
     except Exception:
         logger.exception("Scan execution failed for scan_id=%s", scan_id)
         await DB.update_scan(scan_id, status="failed")
-        await BROADCASTER.publish(
-            {"event": "scan_status", "scan_id": scan_id, "status": "failed"}
-        )
+        await BROADCASTER.publish({"event": "scan_status", "scan_id": scan_id, "status": "failed"})
 
 
 async def _queue_scan(
@@ -208,7 +207,9 @@ async def scan_batch(
                 )
             )
         except HTTPException:
-            outputs.append({"target": target, "status": "failed", "error": "Scan could not be queued"})
+            outputs.append(
+                {"target": target, "status": "failed", "error": "Scan could not be queued"}
+            )
     return {"count": len(outputs), "results": outputs}
 
 
@@ -249,7 +250,9 @@ async def list_vulnerabilities(
 ) -> dict[str, Any]:
     normalized_severity = severity.lower() if severity else None
     if normalized_severity and normalized_severity not in ALLOWED_SEVERITIES:
-        raise HTTPException(status_code=400, detail="severity must be one of critical/high/medium/low")
+        raise HTTPException(
+            status_code=400, detail="severity must be one of critical/high/medium/low"
+        )
     rows, total = await DB.list_vulnerabilities(
         scan_id=scan_id,
         severity=normalized_severity,

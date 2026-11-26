@@ -1,5 +1,4 @@
-from collections.abc import Mapping
-
+from collections.abc import Mapping, Sequence
 
 _SEVERITY_WEIGHTS = {
     "critical": 5.0,
@@ -9,7 +8,9 @@ _SEVERITY_WEIGHTS = {
 }
 
 
-def score_findings(findings: list[Mapping[str, object]]) -> float:
+def score_findings(findings: Sequence[Mapping[str, object]]) -> float:
     """Return a deterministic 0-10 risk score by summing finding severity weights."""
-    score = sum(_SEVERITY_WEIGHTS.get(str(item.get("severity", "")).lower(), 0.0) for item in findings)
+    score = sum(
+        _SEVERITY_WEIGHTS.get(str(item.get("severity", "")).lower(), 0.0) for item in findings
+    )
     return min(10.0, round(score, 2))

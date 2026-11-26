@@ -55,9 +55,7 @@ async def alerts_socket(websocket: WebSocket) -> None:
                     message = receive_task.result()
                 except WebSocketDisconnect:
                     return
-                if message.lower() == "ping" and not await _send_json(
-                    websocket, {"event": "pong"}
-                ):
+                if message.lower() == "ping" and not await _send_json(websocket, {"event": "pong"}):
                     return
                 receive_task = asyncio.create_task(websocket.receive_text())
     except WebSocketDisconnect:

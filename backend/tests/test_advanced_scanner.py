@@ -1,7 +1,6 @@
 import asyncio
 
 import httpx
-
 from src.core.advanced_scanner import AdvancedScanner, ScanResult
 from src.core.risk_scoring import score_findings
 from src.database.db_manager import DatabaseManager
@@ -42,8 +41,7 @@ def test_passive_checks_report_observed_evidence_and_only_get() -> None:
         "banner.disclosure",
     }
     assert all(
-        {"url", "response_status", "observed"} <= set(finding["evidence"])
-        for finding in findings
+        {"url", "response_status", "observed"} <= set(finding["evidence"]) for finding in findings
     )
     assert all(finding["cwe"].startswith("CWE-") for finding in findings)
     assert all(finding["cvss_score"] > 0 for finding in findings)
@@ -81,6 +79,10 @@ def test_scanner_uses_custom_agent_redirect_limit_and_response_cap() -> None:
 
 
 def test_stored_findings_are_copied_and_risk_score_is_transparent() -> None:
+    evidence: dict[str, str | int] = {
+        "url": "https://target.example",
+        "response_status": 200,
+    }
     finding = {
         "check_id": "headers.csp",
         "title": "CSP missing",
@@ -88,8 +90,9 @@ def test_stored_findings_are_copied_and_risk_score_is_transparent() -> None:
         "cwe": "CWE-693",
         "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:N/A:N",
         "cvss_score": 4.3,
-        "evidence": {"url": "https://target.example", "response_status": 200},
+        "evidence": evidence,
     }
+
     async def verify_storage() -> None:
         database = DatabaseManager("sqlite+aiosqlite:///:memory:")
         scan = await database.create_scan("https://target.example")
@@ -110,7 +113,7 @@ def test_stored_findings_are_copied_and_risk_score_is_transparent() -> None:
             exploit_chain=[],
         )
         await database.complete_scan(scan.id, result)
-        finding["evidence"]["url"] = "changed"
+        evidence["url"] = "changed"
         stored = await database.get_scan(scan.id)
         assert stored is not None
         assert stored.findings[0].evidence["url"] == "https://target.example"

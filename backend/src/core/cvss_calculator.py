@@ -1,7 +1,6 @@
 import math
 from dataclasses import dataclass
-from decimal import Decimal, ROUND_CEILING
-
+from decimal import ROUND_CEILING, Decimal
 
 _ATTACK_VECTOR = {"N": 0.85, "A": 0.62, "L": 0.55, "P": 0.20}
 _ATTACK_COMPLEXITY = {"L": 0.77, "H": 0.44}
@@ -70,16 +69,11 @@ class CVSSCalculator:
         confidentiality = _IMPACT[metrics.confidentiality]
         integrity = _IMPACT[metrics.integrity]
         availability = _IMPACT[metrics.availability]
-        impact_subscore = 1 - (
-            (1 - confidentiality) * (1 - integrity) * (1 - availability)
-        )
+        impact_subscore = 1 - ((1 - confidentiality) * (1 - integrity) * (1 - availability))
         if metrics.scope == "U":
             impact = 6.42 * impact_subscore
         else:
-            impact = (
-                7.52 * (impact_subscore - 0.029)
-                - 3.25 * math.pow(impact_subscore - 0.02, 15)
-            )
+            impact = 7.52 * (impact_subscore - 0.029) - 3.25 * math.pow(impact_subscore - 0.02, 15)
         if impact <= 0:
             return 0.0
         exploitability = (

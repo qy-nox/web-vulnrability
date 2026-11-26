@@ -1,9 +1,11 @@
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+import pytest
 from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
-
+from src.api import auth, routes
 from src.api.app import app
-from src.api import routes
-from src.api import auth
 from src.core.advanced_scanner import ScanResult
 from src.utils.url_guard import TargetOwnershipError
 
@@ -59,23 +61,35 @@ def test_health_and_checks_summary_endpoints() -> None:
 
 def test_api_key_authentication_and_role_restrictions() -> None:
     assert unauthenticated_client.get("/api/v1/checks/summary").status_code == 401
-    assert unauthenticated_client.get(
-        "/api/v1/checks/summary",
-        headers={"X-API-Key": "invalid-key"},
-    ).status_code == 401
-    assert unauthenticated_client.get(
-        "/api/v1/checks/summary",
-        headers={"X-API-Key": ADMIN_KEY},
-    ).status_code == 200
-    assert unauthenticated_client.get(
-        "/api/v1/results",
-        headers={"X-API-Key": READ_ONLY_KEY},
-    ).status_code == 200
-    assert unauthenticated_client.post(
-        "/api/v1/scan",
-        headers={"X-API-Key": READ_ONLY_KEY},
-        json={"url": "https://example.com"},
-    ).status_code == 403
+    assert (
+        unauthenticated_client.get(
+            "/api/v1/checks/summary",
+            headers={"X-API-Key": "invalid-key"},
+        ).status_code
+        == 401
+    )
+    assert (
+        unauthenticated_client.get(
+            "/api/v1/checks/summary",
+            headers={"X-API-Key": ADMIN_KEY},
+        ).status_code
+        == 200
+    )
+    assert (
+        unauthenticated_client.get(
+            "/api/v1/results",
+            headers={"X-API-Key": READ_ONLY_KEY},
+        ).status_code
+        == 200
+    )
+    assert (
+        unauthenticated_client.post(
+            "/api/v1/scan",
+            headers={"X-API-Key": READ_ONLY_KEY},
+            json={"url": "https://example.com"},
+        ).status_code
+        == 403
+    )
 
 
 def test_websocket_requires_api_key() -> None:
@@ -87,13 +101,18 @@ def test_websocket_requires_api_key() -> None:
 
     with client.websocket_connect(f"/ws/alerts?api_key={ADMIN_KEY}") as websocket:
         assert websocket.receive_json()["event"] == "connected"
+        websocket.send_text("ping")
+        assert websocket.receive_json() == {"event": "pong"}
 
 
-def test_scan_and_results_endpoints(monkeypatch) -> None:
-    async def verify_ownership(*_args, **_kwargs) -> bool:
+def test_scan_and_results_endpoints(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def verify_ownership(*_args: Any, **_kwargs: Any) -> bool:
         return True
 
-    async def scan_target(target: str, progress_callback=None) -> ScanResult:
+    async def scan_target(
+        target: str,
+        progress_callback: Callable[[int, int], Awaitable[None]] | None = None,
+    ) -> ScanResult:
         if progress_callback:
             await progress_callback(16, 16)
         return _result(target)
@@ -134,12 +153,16 @@ def test_scan_and_results_endpoints(monkeypatch) -> None:
     assert report.json()["technical_details"]["scan_id"] == scan_id
     assert report.headers["deprecation"] == "true"
     assert client.get(f"/api/v1/report/{scan_id}?format=unsupported").status_code == 415
-    assert client.get(f"/api/v1/report/{scan_id}?format=csv").headers[
-        "content-type"
-    ].startswith("text/csv")
-    assert client.get(f"/api/v1/report/{scan_id}?format=html").headers[
-        "content-type"
-    ].startswith("text/html")
+    assert (
+        client.get(f"/api/v1/report/{scan_id}?format=csv")
+        .headers["content-type"]
+        .startswith("text/csv")
+    )
+    assert (
+        client.get(f"/api/v1/report/{scan_id}?format=html")
+        .headers["content-type"]
+        .startswith("text/html")
+    )
     assert client.get(f"/api/v1/report/{scan_id}?format=pdf").content.startswith(b"%PDF")
 
     results = client.get("/api/results")
@@ -149,11 +172,14 @@ def test_scan_and_results_endpoints(monkeypatch) -> None:
     assert client.get("/api/v1/scans?limit=1&offset=0").json()["total"] >= 1
 
 
-def test_scan_errors_are_generic(monkeypatch) -> None:
-    async def verify_ownership(*_args, **_kwargs) -> bool:
+def test_scan_errors_are_generic(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def verify_ownership(*_args: Any, **_kwargs: Any) -> bool:
         return True
 
-    async def fail_scan(_target: str, progress_callback=None) -> ScanResult:
+    async def fail_scan(
+        _target: str,
+        progress_callback: Callable[[int, int], Awaitable[None]] | None = None,
+    ) -> ScanResult:
         raise RuntimeError("sensitive internal details")
 
     monkeypatch.setattr(routes, "verify_target_ownership", verify_ownership)
@@ -167,13 +193,18 @@ def test_scan_errors_are_generic(monkeypatch) -> None:
     assert client.get(f"/api/v1/scans/{response.json()['scan_id']}").json()["status"] == "failed"
 
 
-def test_batch_scan_continues_when_a_target_fails(monkeypatch) -> None:
-    async def verify_ownership(target: str, *_args, **_kwargs) -> bool:
+def test_batch_scan_continues_when_a_target_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def verify_ownership(target: str, *_args: Any, **_kwargs: Any) -> bool:
         if "bad.example" in target:
             raise TargetOwnershipError("private message")
         return True
 
-    async def scan_target(target: str, progress_callback=None) -> ScanResult:
+    async def scan_target(
+        target: str,
+        progress_callback: Callable[[int, int], Awaitable[None]] | None = None,
+    ) -> ScanResult:
         return _result(target)
 
     monkeypatch.setattr(routes, "verify_target_ownership", verify_ownership)

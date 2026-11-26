@@ -6,7 +6,7 @@ class AdaptiveRateLimiter:
     def __init__(self, window_seconds: int = 60, request_limit: int = 120) -> None:
         self.window_seconds = window_seconds
         self.request_limit = request_limit
-        self._requests = defaultdict(list)
+        self._requests: defaultdict[str, list[float]] = defaultdict(list)
 
     def is_allowed(self, key: str) -> bool:
         now = time()

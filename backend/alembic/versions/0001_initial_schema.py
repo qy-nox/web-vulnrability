@@ -1,5 +1,4 @@
 from alembic import op
-
 from src.database.models import Base
 
 revision = "0001_initial"

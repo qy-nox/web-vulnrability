@@ -3,7 +3,7 @@ import ipaddress
 import socket
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 from urllib.parse import urlsplit
 
 import dns.resolver
@@ -169,14 +169,16 @@ class SafeHTTPTransport(httpx.AsyncBaseTransport):
         )
         try:
             response = await self._pool.handle_async_request(core_request)
-        except httpcore.HTTPError as exc:
+        except httpcore.NetworkError as exc:
             if exc.__cause__ is not None and "DNS changed" in str(exc.__cause__):
-                raise TargetRejected("Target DNS changed between validation and connection") from exc
+                raise TargetRejected(
+                    "Target DNS changed between validation and connection"
+                ) from exc
             raise httpx.TransportError("Upstream request failed", request=request) from exc
         return httpx.Response(
             status_code=response.status,
             headers=response.headers,
-            stream=_HttpcoreResponseStream(response.stream),
+            stream=_HttpcoreResponseStream(cast(CoreByteStream, response.stream)),
             extensions=response.extensions,
             request=request,
         )
@@ -194,7 +196,11 @@ async def verify_target_ownership(
     timeout: float = 5.0,
 ) -> bool:
     parsed = urlsplit(url)
-    local_dev = allow_unverified_local_targets and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+    local_dev = allow_unverified_local_targets and parsed.hostname in {
+        "localhost",
+        "127.0.0.1",
+        "::1",
+    }
     if token is None or not token.strip():
         if local_dev:
             await validate_url(url, allowed_ports=allowed_ports, allow_loopback=True)
@@ -230,11 +236,20 @@ async def verify_target_ownership(
     if status_code == 200 and body.decode(errors="replace").strip() == token.strip():
         return True
 
+    hostname = parsed.hostname
+    if hostname is None:
+        raise TargetRejected("Target URL must include a hostname")
+    records: list[str] = []
     try:
-        records = await asyncio.to_thread(dns.resolver.resolve, parsed.hostname, "TXT", lifetime=timeout)
+        records = await asyncio.to_thread(_resolve_txt_records, hostname, timeout)
     except (dns.exception.DNSException, OSError):
-        records = []
+        pass
     expected = f"scanner-verify={token.strip()}"
-    if any(expected in "".join(part.decode() for part in record.strings) for record in records):
+    if any(expected in record for record in records):
         return True
     raise TargetOwnershipError("Target ownership could not be verified")
+
+
+def _resolve_txt_records(hostname: str, timeout: float) -> list[str]:
+    records = dns.resolver.resolve(hostname, "TXT", lifetime=timeout)
+    return [record.to_text() for record in records]

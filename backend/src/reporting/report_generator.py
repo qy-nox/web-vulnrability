@@ -10,7 +10,6 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
 from src.reporting.compliance_reports import map_to_compliance
 
-
 _HTML = Environment(autoescape=select_autoescape(default=True)).from_string(
     """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Scan report</title></head>
@@ -66,8 +65,13 @@ class ReportGenerator:
         document = SimpleDocTemplate(output, pagesize=letter)
         styles = getSampleStyleSheet()
         content = [
-            Paragraph(f"Scan report: {escape(str(scan_output.get('target', '')))}", styles["Title"]),
-            Paragraph(f"Risk score: {escape(str(scan_output.get('risk_score', 'pending')))}", styles["BodyText"]),
+            Paragraph(
+                f"Scan report: {escape(str(scan_output.get('target', '')))}", styles["Title"]
+            ),
+            Paragraph(
+                f"Risk score: {escape(str(scan_output.get('risk_score', 'pending')))}",
+                styles["BodyText"],
+            ),
             Spacer(1, 12),
         ]
         for finding in scan_output.get("findings", []):

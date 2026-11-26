@@ -1,38 +1,36 @@
 # Troubleshooting
 
-## Frontend not reachable on `localhost:3000`
+## Dashboard or API is unavailable
 
-1. Confirm services are healthy:
-   ```bash
-   docker compose ps
-   ```
-2. Rebuild and restart:
-   ```bash
-   docker compose down
-   docker compose up -d --build
-   ```
-
-## Backend not reachable on `localhost:8000`
-
-Check backend health:
+Check container health and logs:
 
 ```bash
-curl http://localhost:8000/api/health
+docker compose ps
+docker compose logs --tail=100 backend frontend postgres
 ```
 
-## Database startup issues
+The dashboard defaults to port 3000 and the backend to 8000. Set `FRONTEND_PORT` or `BACKEND_PORT` in `.env` if those ports are occupied, then recreate the stack with `docker compose up -d --build`.
 
-```bash
-docker compose logs postgres
-docker compose restart postgres
-```
+## PostgreSQL does not start
+
+Ensure `.env` exists, includes `POSTGRES_DB`, `POSTGRES_USER`, and a non-empty `POSTGRES_PASSWORD`, and is not committed. Compose waits for Postgres health before starting the API. Inspect `docker compose logs postgres`; changing credentials on an already-initialized database volume does not change the stored database password.
+
+## API returns 401 or 403
+
+Protected API calls need the raw API key in `X-API-Key`; WebSocket clients pass it as `api_key` query parameter. Configure the SHA-256 digest-to-role mapping in `API_KEY_HASHES`. Use `admin` or `analyst` to queue scans; `read-only` can only read.
+
+## A target is rejected
+
+The scanner accepts HTTP/HTTPS on configured ports (80/443 by default), rejects non-public IP ranges and validates each redirect. The target must serve the supplied token at `/.well-known/scanner-verify.txt` or publish `scanner-verify=<token>` in DNS TXT. `ALLOW_UNVERIFIED_LOCAL_TARGETS` is disabled by default and only permits loopback development targets when enabled.
+
+## A scan stays queued, fails, or does not reach 100%
+
+Check backend logs for the scan ID and inspect `GET /api/v1/scans/{scan_id}`. Scans are bounded by `MAX_SCAN_DURATION_SECONDS`, `MAX_CONCURRENT_SCANS`, response-size and redirect settings. The live WebSocket broadcaster is process-local; use the same backend instance that accepted the connection when running multiple replicas.
 
 ## WebSocket disconnects
 
-Use:
+Connect to `ws(s)://<dashboard-host>/ws/alerts?api_key=<key>`. The frontend reconnects with backoff. The server sends heartbeats and answers a text `ping` with `pong`; it closes unauthenticated connections with code 4401.
 
-```bash
-ws://localhost:8000/ws/alerts
-```
+## Local test setup
 
-The server now sends periodic heartbeat messages.
+Run `./scripts/setup.sh`, then `cd backend && PYTHONPATH=. pytest`. The test configuration forces an in-memory SQLite database. Set up frontend dependencies with `cd frontend && npm ci`.

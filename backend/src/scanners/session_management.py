@@ -1,5 +1,3 @@
-from typing import Dict, List
-
 from src.scanners.module_checks import build_checks_for_module
 
 MODULE_CODE = "SESSION_MANAGEMENT"
@@ -8,11 +6,15 @@ CHECK_COUNT = 120
 PAYLOADS = ["predictable-session-id", "missing-httpOnly", "session-fixation-cookie"]
 DETECTION_PATTERNS = ["cookie-security-misconfig", "session-fixation", "session-timeout-weakness"]
 EXPLOITATION_TECHNIQUES = ["session-hijacking", "token-reuse", "cookie-tampering"]
-REMEDIATION_SUGGESTIONS = ["regenerate-session-after-login", "set-secure-cookie-flags", "shorten-session-lifetime"]
+REMEDIATION_SUGGESTIONS = [
+    "regenerate-session-after-login",
+    "set-secure-cookie-flags",
+    "shorten-session-lifetime",
+]
 TEST_CASES = ["login-session-rotation", "remember-me-cookie", "logout-invalidates-token"]
 
 
-def build_checks() -> List[Dict[str, str]]:
+def build_checks() -> list[dict[str, str]]:
     return build_checks_for_module(
         MODULE_CODE,
         MODULE_TIER,
@@ -23,4 +25,3 @@ def build_checks() -> List[Dict[str, str]]:
         REMEDIATION_SUGGESTIONS,
         TEST_CASES,
     )
-

@@ -2,7 +2,6 @@ from datetime import datetime, timedelta
 from math import isinf
 
 import pytest
-
 from src.risk_helpers.anomaly_detection import score
 from src.risk_helpers.vulnerability_prediction import predict_risk
 

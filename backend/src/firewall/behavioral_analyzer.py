@@ -1,8 +1,8 @@
-from typing import Dict
+from collections.abc import Mapping
 
 
 class BehavioralAnalyzer:
-    def classify(self, request_profile: Dict[str, float]) -> str:
+    def classify(self, request_profile: Mapping[str, float]) -> str:
         score = sum(request_profile.values())
         if score > 8:
             return "malicious"

@@ -1,5 +1,3 @@
-from typing import Dict, List
-
 from src.scanners.module_checks import build_checks_for_module
 
 MODULE_CODE = "JAVASCRIPT_DOM"
@@ -12,7 +10,7 @@ REMEDIATION_SUGGESTIONS = ["sanitize-dom-input", "use-safe-dom-apis", "freeze-cr
 TEST_CASES = ["single-page-app-router", "comment-renderer", "markdown-preview"]
 
 
-def build_checks() -> List[Dict[str, str]]:
+def build_checks() -> list[dict[str, str]]:
     return build_checks_for_module(
         MODULE_CODE,
         MODULE_TIER,
@@ -23,4 +21,3 @@ def build_checks() -> List[Dict[str, str]]:
         REMEDIATION_SUGGESTIONS,
         TEST_CASES,
     )
-

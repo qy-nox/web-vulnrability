@@ -10,8 +10,8 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
-from src.core.risk_scoring import score_findings
 from src.core.cvss_calculator import CVSSCalculator
+from src.core.risk_scoring import score_findings
 from src.utils.config import CONFIG
 from src.utils.url_guard import (
     SafeHTTPTransport,
@@ -70,13 +70,26 @@ class ScanContext:
 
 
 class Check(Protocol):
-    id: str
-    title: str
-    severity: str
-    cwe: str
-    remediation: str
-    family: str
-    cvss_vector: str
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def title(self) -> str: ...
+
+    @property
+    def severity(self) -> str: ...
+
+    @property
+    def cwe(self) -> str: ...
+
+    @property
+    def remediation(self) -> str: ...
+
+    @property
+    def family(self) -> str: ...
+
+    @property
+    def cvss_vector(self) -> str: ...
 
     async def run(self, context: ScanContext) -> list[Finding]: ...
 
@@ -140,7 +153,9 @@ class PassiveCheck:
             cvss_vector=self.cvss_vector,
             evidence={
                 "url": url or str(response.url),
-                "response_status": response_status if response_status is not None else response.status_code,
+                "response_status": response_status
+                if response_status is not None
+                else response.status_code,
                 "observed": observed[:500],
             },
         )
@@ -159,7 +174,9 @@ class PassiveCheck:
             cookie
             for cookie in cookies
             if self.value.lower()
-            not in {attribute.partition("=")[0].strip().lower() for attribute in cookie.split(";")[1:]}
+            not in {
+                attribute.partition("=")[0].strip().lower() for attribute in cookie.split(";")[1:]
+            }
         ]
         if not missing:
             return []
@@ -176,9 +193,13 @@ class PassiveCheck:
         credentials = response.headers.get("access-control-allow-credentials", "").lower() == "true"
         request_origin = response.request.headers.get("origin", "")
         if origin == "*" and credentials:
-            return [self._finding(context, response, "Access-Control-Allow-Origin: * with credentials")]
+            return [
+                self._finding(context, response, "Access-Control-Allow-Origin: * with credentials")
+            ]
         if request_origin and origin == request_origin and origin not in {"null", ""}:
-            return [self._finding(context, response, f"Origin reflected: {origin}", confidence="medium")]
+            return [
+                self._finding(context, response, f"Origin reflected: {origin}", confidence="medium")
+            ]
         return []
 
     def _check_banner(self, context: ScanContext, response: httpx.Response) -> list[Finding]:
@@ -244,9 +265,7 @@ class PassiveCheck:
             return []
         response = httpx.Response(
             status_code=(
-                context.root_response.status_code
-                if context.root_response is not None
-                else 0
+                context.root_response.status_code if context.root_response is not None else 0
             ),
             request=httpx.Request("GET", context.target),
         )
@@ -276,9 +295,17 @@ def _inspect_tls(
         with socket.create_connection((connect_host, port), timeout=3) as raw:
             with context.wrap_socket(raw, server_hostname=host) as connection:
                 certificate = connection.getpeercert()
-                not_after = certificate.get("notAfter")
+                not_after = (
+                    certificate.get("notAfter")
+                    if isinstance(certificate, dict)
+                    else None
+                )
+                if not isinstance(not_after, str):
+                    not_after = None
                 expiry = (
-                    datetime.strptime(not_after, "%b %d %H:%M:%S %Y %Z").replace(tzinfo=timezone.utc)
+                    datetime.strptime(not_after, "%b %d %H:%M:%S %Y %Z").replace(
+                        tzinfo=timezone.utc
+                    )
                     if not_after
                     else None
                 )
@@ -374,7 +401,10 @@ def _build_registry() -> list[Check]:
                 title="Potentially unsafe CORS policy",
                 severity="high",
                 cwe="CWE-942",
-                remediation="Allow only explicitly trusted origins and avoid credentialed wildcard policies.",
+                remediation=(
+                    "Allow only explicitly trusted origins and avoid credentialed "
+                    "wildcard policies."
+                ),
                 family="cors",
                 kind="cors",
                 cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:N",
@@ -384,7 +414,10 @@ def _build_registry() -> list[Check]:
                 title="TLS certificate or protocol issue",
                 severity="high",
                 cwe="CWE-295",
-                remediation="Use a currently supported TLS protocol and a valid certificate for the target hostname.",
+                remediation=(
+                    "Use a currently supported TLS protocol and a valid certificate "
+                    "for the target hostname."
+                ),
                 family="tls",
                 kind="tls",
                 cvss_vector="CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",

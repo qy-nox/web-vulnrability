@@ -1,5 +1,3 @@
-from typing import Dict, List
-
 from src.scanners.module_checks import build_checks_for_module
 
 MODULE_CODE = "CLOUDFLARE_WAF_BYPASS"
@@ -12,7 +10,7 @@ REMEDIATION_SUGGESTIONS = ["restrict-origin-access", "normalize-requests", "enab
 TEST_CASES = ["cloudflare-challenge", "generic-waf-bypass", "origin-ip-exposure"]
 
 
-def build_checks() -> List[Dict[str, str]]:
+def build_checks() -> list[dict[str, str]]:
     return build_checks_for_module(
         MODULE_CODE,
         MODULE_TIER,

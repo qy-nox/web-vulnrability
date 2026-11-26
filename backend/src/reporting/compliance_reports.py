@@ -1,7 +1,4 @@
-from typing import Dict
-
-
-def map_to_compliance(findings_count: int) -> Dict[str, str]:
+def map_to_compliance(findings_count: int) -> dict[str, str]:
     return {
         "HIPAA": "review" if findings_count else "pass",
         "GDPR": "review" if findings_count else "pass",

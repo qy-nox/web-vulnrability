@@ -6,7 +6,6 @@ from fastapi import HTTPException, Request, status
 
 from src.utils.config import CONFIG
 
-
 _requests_by_key: dict[str, deque[float]] = defaultdict(deque)
 _WINDOW_SECONDS = 60.0
 

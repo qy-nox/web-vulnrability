@@ -1,5 +1,3 @@
-from typing import Dict, List
-
 from src.scanners.module_checks import build_checks_for_module
 
 MODULE_CODE = "AUTH_BYPASS"
@@ -12,7 +10,7 @@ REMEDIATION_SUGGESTIONS = ["enforce-token-verification", "harden-mfa", "rotate-s
 TEST_CASES = ["oauth-code-flow", "saml-assertion-validation", "password-reset-flow"]
 
 
-def build_checks() -> List[Dict[str, str]]:
+def build_checks() -> list[dict[str, str]]:
     return build_checks_for_module(
         MODULE_CODE,
         MODULE_TIER,
@@ -23,4 +21,3 @@ def build_checks() -> List[Dict[str, str]]:
         REMEDIATION_SUGGESTIONS,
         TEST_CASES,
     )
-

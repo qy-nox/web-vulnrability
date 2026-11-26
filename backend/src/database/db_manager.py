@@ -7,13 +7,13 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 from sqlalchemy.orm import selectinload
 
 from src.database.models import (
+    APIKeyRecord,
     AuditLog,
     Base,
     FindingRecord,
     ResultRecord,
     ScanRecord,
     UserRecord,
-    APIKeyRecord,
 )
 
 
@@ -137,11 +137,12 @@ class DatabaseManager:
     async def get_scan(self, scan_id: str) -> ScanRecord | None:
         await self.initialize()
         async with self.sessions() as session:
-            return await session.scalar(
+            result = await session.execute(
                 select(ScanRecord)
                 .where(ScanRecord.id == scan_id)
                 .options(selectinload(ScanRecord.findings))
             )
+            return result.scalar_one_or_none()
 
     async def list_vulnerabilities(
         self,
