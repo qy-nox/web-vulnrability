@@ -16,7 +16,8 @@ web-vulnrability/
 │   │   ├── api/
 │   │   ├── reporting/
 │   │   ├── database/
-│   │   └── utils/
+│   │   ├── utils/
+│   │   └── risk_helpers/
 │   ├── tests/
 │   ├── requirements.txt
 │   ├── Dockerfile
@@ -27,7 +28,6 @@ web-vulnrability/
 │   ├── tsconfig.json
 │   ├── Dockerfile
 │   └── mock_dashboard.html
-├── ml_models/
 ├── kubernetes/
 ├── docs/
 └── docker-compose.yml
