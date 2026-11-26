@@ -2,9 +2,9 @@ import asyncio
 
 import httpx
 
-from src.core.advanced_scanner import AdvancedScanner
+from src.core.advanced_scanner import AdvancedScanner, ScanResult
 from src.core.risk_scoring import score_findings
-from src.database.db_manager import InMemoryDBManager
+from src.database.db_manager import DatabaseManager
 
 
 def test_passive_checks_report_observed_evidence_and_only_get() -> None:
@@ -86,10 +86,32 @@ def test_stored_findings_are_copied_and_risk_score_is_transparent() -> None:
         "cwe": "CWE-693",
         "evidence": {"url": "https://target.example", "response_status": 200},
     }
-    database = InMemoryDBManager()
-    scan = database.add_scan("https://target.example", 3.0, False, [finding])
-    finding["evidence"]["url"] = "changed"
+    async def verify_storage() -> None:
+        database = DatabaseManager("sqlite+aiosqlite:///:memory:")
+        scan = await database.create_scan("https://target.example")
+        result = ScanResult(
+            target="https://target.example",
+            total_checks=16,
+            findings=[
+                {
+                    **finding,
+                    "family": "security_headers",
+                    "confidence": "high",
+                    "remediation": "Configure a CSP.",
+                }
+            ],
+            risk_flag=False,
+            risk_score=3.0,
+            cvss_base=None,
+            exploit_chain=[],
+        )
+        await database.complete_scan(scan.id, result)
+        finding["evidence"]["url"] = "changed"
+        stored = await database.get_scan(scan.id)
+        assert stored is not None
+        assert stored.findings[0].evidence["url"] == "https://target.example"
+        await database.close()
 
-    assert database.get_scan(scan.id).findings[0]["evidence"]["url"] == "https://target.example"
+    asyncio.run(verify_storage())
     assert score_findings([{"severity": "high"}, {"severity": "low"}]) == 4.0
     assert score_findings([]) == 0.0

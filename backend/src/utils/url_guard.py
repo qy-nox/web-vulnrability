@@ -167,7 +167,12 @@ class SafeHTTPTransport(httpx.AsyncBaseTransport):
             content=request.stream,
             extensions=request.extensions,
         )
-        response = await self._pool.handle_async_request(core_request)
+        try:
+            response = await self._pool.handle_async_request(core_request)
+        except httpcore.HTTPError as exc:
+            if exc.__cause__ is not None and "DNS changed" in str(exc.__cause__):
+                raise TargetRejected("Target DNS changed between validation and connection") from exc
+            raise httpx.TransportError("Upstream request failed", request=request) from exc
         return httpx.Response(
             status_code=response.status,
             headers=response.headers,

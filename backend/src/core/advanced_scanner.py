@@ -2,6 +2,7 @@ import asyncio
 import copy
 import socket
 import ssl
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from typing import Any, Protocol
@@ -411,7 +412,11 @@ class AdvancedScanner:
             "total_checks": len(self.registry),
         }
 
-    async def scan_target(self, target: str) -> ScanResult:
+    async def scan_target(
+        self,
+        target: str,
+        progress_callback: Callable[[int, int], Awaitable[None]] | None = None,
+    ) -> ScanResult:
         checked_target = target
         findings: list[Finding] = []
         transport = self.transport or SafeHTTPTransport(allow_loopback=self.allow_loopback)
@@ -448,8 +453,10 @@ class AdvancedScanner:
                     break
                 checked_target = urljoin(checked_target, location)
                 context.target = checked_target
-            for check in self.registry:
+            for index, check in enumerate(self.registry, start=1):
                 findings.extend(await check.run(context))
+                if progress_callback is not None:
+                    await progress_callback(index, len(self.registry))
 
         serialized = [asdict(finding) for finding in findings]
         risk = score_findings(serialized)
