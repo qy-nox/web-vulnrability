@@ -1,10 +1,25 @@
-from pydantic import BaseModel
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class ScannerConfig(BaseModel):
-    max_batch_targets: int = 100
-    minimum_check_count: int = 1000
-    enterprise_mode: bool = True
+class ScannerConfig(BaseSettings):
+    max_batch_targets: int = 10
+    max_scan_duration_seconds: int = 120
+    max_concurrent_scans: int = 5
+    max_requests_per_minute: int = 30
+    max_redirects: int = 5
+    max_response_bytes: int = 65_536
+    allowed_scan_ports: list[int] = Field(default_factory=lambda: [80, 443])
+    allow_unverified_local_targets: bool = False
+    allowed_origins: list[str] = Field(default_factory=list)
+
+    model_config = SettingsConfigDict(
+        env_file=Path(__file__).resolve().parents[3] / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
 
 
 CONFIG = ScannerConfig()

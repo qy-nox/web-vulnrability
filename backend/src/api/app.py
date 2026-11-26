@@ -4,11 +4,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from src.api.routes import router as api_router
 from src.api.websocket import router as ws_router
 from src.core.advanced_scanner import SCANNER
+from src.utils.config import CONFIG
 
 app = FastAPI(title="Passive Web Vulnerability Scanner")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=CONFIG.allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

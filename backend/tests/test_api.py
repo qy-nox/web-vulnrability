@@ -48,11 +48,18 @@ def test_health_and_checks_summary_endpoints() -> None:
 
 
 def test_scan_and_results_endpoints(monkeypatch) -> None:
+    async def verify_ownership(*_args, **_kwargs) -> bool:
+        return True
+
     async def scan_target(target: str) -> ScanResult:
         return _result(target)
 
+    monkeypatch.setattr(routes, "verify_target_ownership", verify_ownership)
     monkeypatch.setattr(routes.SCANNER, "scan_target", scan_target)
-    response = client.post("/api/scan", json={"url": "https://example.com"})
+    response = client.post(
+        "/api/scan",
+        json={"url": "https://example.com", "verification_token": "test-token"},
+    )
     assert response.status_code == 200
     payload = response.json()
     assert payload["status"] == "completed"
@@ -80,25 +87,39 @@ def test_scan_and_results_endpoints(monkeypatch) -> None:
 
 
 def test_scan_errors_are_generic(monkeypatch) -> None:
+    async def verify_ownership(*_args, **_kwargs) -> bool:
+        return True
+
     async def fail_scan(_target: str) -> ScanResult:
         raise RuntimeError("sensitive internal details")
 
+    monkeypatch.setattr(routes, "verify_target_ownership", verify_ownership)
     monkeypatch.setattr(routes.SCANNER, "scan_target", fail_scan)
-    response = client.post("/api/scan", json={"url": "https://example.com"})
+    response = client.post(
+        "/api/scan",
+        json={"url": "https://example.com", "verification_token": "test-token"},
+    )
     assert response.status_code == 500
     assert "sensitive internal details" not in response.text
 
 
 def test_batch_scan_continues_when_a_target_fails(monkeypatch) -> None:
+    async def verify_ownership(*_args, **_kwargs) -> bool:
+        return True
+
     async def scan_target(target: str) -> ScanResult:
         if "bad.example" in target:
             raise RuntimeError("internal detail")
         return _result(target)
 
+    monkeypatch.setattr(routes, "verify_target_ownership", verify_ownership)
     monkeypatch.setattr(routes.SCANNER, "scan_target", scan_target)
     response = client.post(
         "/api/v1/scan/batch",
-        json={"urls": ["https://example.com", "https://bad.example.com"]},
+        json={
+            "urls": ["https://example.com", "https://bad.example.com"],
+            "verification_token": "test-token",
+        },
     )
     assert response.status_code == 200
     payload = response.json()

@@ -1,20 +1,28 @@
+import asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, HttpUrl
 
+from src.api.rate_limit import enforce_rate_limit
 from src.core.advanced_scanner import SCANNER
 from src.database.db_manager import InMemoryDBManager
 from src.reporting.report_generator import ReportGenerator
 from src.utils.config import CONFIG
+from src.utils.url_guard import (
+    TargetOwnershipError,
+    TargetRejected,
+    verify_target_ownership,
+)
 
 router = APIRouter()
 DB = InMemoryDBManager()
 REPORTER = ReportGenerator()
 ALLOWED_SEVERITIES = {"critical", "high", "medium", "low"}
 logger = logging.getLogger(__name__)
+SCAN_SEMAPHORE = asyncio.Semaphore(CONFIG.max_concurrent_scans)
 
 
 def _utc_iso(dt: datetime) -> str:
@@ -23,10 +31,12 @@ def _utc_iso(dt: datetime) -> str:
 
 class ScanRequest(BaseModel):
     url: HttpUrl
+    verification_token: str | None = None
 
 
 class BatchScanRequest(BaseModel):
     urls: list[HttpUrl] = Field(min_length=1, max_length=CONFIG.max_batch_targets)
+    verification_token: str | None = None
 
 
 @router.get("/api/v1/health")
@@ -41,11 +51,28 @@ def checks_summary() -> dict[str, int]:
     return SCANNER.checks_summary()
 
 
-async def _run_scan(url: str) -> dict[str, Any]:
+async def _run_scan(url: str, verification_token: str | None) -> dict[str, Any]:
     try:
-        result = await SCANNER.scan_target(url)
+        await verify_target_ownership(
+            url,
+            verification_token,
+            allowed_ports=set(CONFIG.allowed_scan_ports),
+            allow_unverified_local_targets=CONFIG.allow_unverified_local_targets,
+        )
+        async with SCAN_SEMAPHORE:
+            result = await asyncio.wait_for(
+                SCANNER.scan_target(url),
+                timeout=CONFIG.max_scan_duration_seconds,
+            )
         record = DB.add_scan(result.target, result.risk_score, result.risk_flag, result.findings)
         report = REPORTER.generate_json_report(result.__dict__)
+    except TargetOwnershipError as exc:
+        raise HTTPException(status_code=403, detail="Target ownership verification failed") from exc
+    except TargetRejected as exc:
+        raise HTTPException(status_code=400, detail="Target URL is not allowed") from exc
+    except TimeoutError as exc:
+        logger.exception("Scan timed out")
+        raise HTTPException(status_code=504, detail="Scan timed out") from exc
     except Exception as exc:
         logger.exception("Scan execution failed")
         raise HTTPException(status_code=500, detail="Scan execution failed") from exc
@@ -54,19 +81,30 @@ async def _run_scan(url: str) -> dict[str, Any]:
 
 @router.post("/api/v1/scan")
 @router.post("/api/scan")
-async def scan(request: ScanRequest) -> dict[str, Any]:
-    return await _run_scan(str(request.url))
+async def scan(
+    request: ScanRequest,
+    _: None = Depends(enforce_rate_limit),
+) -> dict[str, Any]:
+    return await _run_scan(str(request.url), request.verification_token)
 
 
 @router.post("/api/v1/scan/batch")
-async def scan_batch(request: BatchScanRequest) -> dict[str, Any]:
+async def scan_batch(
+    request: BatchScanRequest,
+    _: None = Depends(enforce_rate_limit),
+) -> dict[str, Any]:
     outputs: list[dict[str, Any]] = []
     for url in request.urls:
         target = str(url)
         try:
-            outputs.append({"target": target, **(await _run_scan(target))})
-        except HTTPException as exc:
-            outputs.append({"target": target, "status": "failed", "error": exc.detail})
+            outputs.append(
+                {
+                    "target": target,
+                    **(await _run_scan(target, request.verification_token)),
+                }
+            )
+        except HTTPException:
+            outputs.append({"target": target, "status": "failed", "error": "Scan failed"})
     return {"count": len(outputs), "results": outputs}
 
 

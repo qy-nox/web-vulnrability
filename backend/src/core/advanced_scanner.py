@@ -10,6 +10,11 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 from src.core.risk_scoring import score_findings
+from src.utils.config import CONFIG
+from src.utils.url_guard import (
+    SafeHTTPTransport,
+    validate_url,
+)
 
 
 @dataclass(frozen=True)
@@ -29,9 +34,23 @@ class ScanContext:
     target: str
     client: httpx.AsyncClient
     max_response_bytes: int
+    allowed_ports: set[int]
+    allow_loopback: bool
+    safe_transport: SafeHTTPTransport | None
+    guard_targets: bool
+    approved_addresses: dict[tuple[str, int], frozenset[str]]
     root_response: httpx.Response | None = None
 
     async def get(self, url: str) -> httpx.Response:
+        if self.guard_targets:
+            resolved = await validate_url(
+                url,
+                allowed_ports=self.allowed_ports,
+                allow_loopback=self.allow_loopback,
+            )
+            self.approved_addresses[(resolved.host, resolved.port)] = resolved.addresses
+            if self.safe_transport is not None:
+                self.safe_transport.approve(resolved)
         async with self.client.stream("GET", url, follow_redirects=False) as response:
             data = bytearray()
             async for chunk in response.aiter_bytes():
@@ -199,7 +218,13 @@ class PassiveCheck:
             return []
         port = parsed.port or 443
         try:
-            protocol, expires, cert_error = await asyncio.to_thread(_inspect_tls, host, port)
+            approved = context.approved_addresses.get((host, port))
+            protocol, expires, cert_error = await asyncio.to_thread(
+                _inspect_tls,
+                host,
+                port,
+                sorted(approved)[0] if approved else host,
+            )
         except (OSError, ssl.SSLError, ValueError):
             return []
         issues: list[str] = []
@@ -235,10 +260,14 @@ class PassiveCheck:
         ]
 
 
-def _inspect_tls(host: str, port: int) -> tuple[str | None, datetime | None, str | None]:
+def _inspect_tls(
+    host: str,
+    port: int,
+    connect_host: str,
+) -> tuple[str | None, datetime | None, str | None]:
     context = ssl.create_default_context()
     try:
-        with socket.create_connection((host, port), timeout=3) as raw:
+        with socket.create_connection((connect_host, port), timeout=3) as raw:
             with context.wrap_socket(raw, server_hostname=host) as connection:
                 certificate = connection.getpeercert()
                 not_after = certificate.get("notAfter")
@@ -362,6 +391,8 @@ class AdvancedScanner:
         max_redirects: int = 0,
         max_response_bytes: int = 65_536,
         user_agent: str = "AuthorizedPassiveScanner/1.0",
+        allowed_ports: set[int] | None = None,
+        allow_loopback: bool = False,
     ) -> None:
         self.registry = _build_registry()
         self.checks = self.registry
@@ -370,6 +401,8 @@ class AdvancedScanner:
         self.max_redirects = max_redirects
         self.max_response_bytes = max_response_bytes
         self.user_agent = user_agent
+        self.allowed_ports = allowed_ports or {80, 443}
+        self.allow_loopback = allow_loopback
 
     def checks_summary(self) -> dict[str, int]:
         return {
@@ -381,8 +414,10 @@ class AdvancedScanner:
     async def scan_target(self, target: str) -> ScanResult:
         checked_target = target
         findings: list[Finding] = []
+        transport = self.transport or SafeHTTPTransport(allow_loopback=self.allow_loopback)
+        safe_transport = transport if isinstance(transport, SafeHTTPTransport) else None
         async with httpx.AsyncClient(
-            transport=self.transport,
+            transport=transport,
             timeout=self.timeout,
             follow_redirects=False,
             headers={
@@ -394,6 +429,11 @@ class AdvancedScanner:
                 target=checked_target,
                 client=client,
                 max_response_bytes=self.max_response_bytes,
+                allowed_ports=self.allowed_ports,
+                allow_loopback=self.allow_loopback,
+                safe_transport=safe_transport,
+                guard_targets=safe_transport is not None,
+                approved_addresses={},
             )
             for _ in range(self.max_redirects + 1):
                 try:
@@ -443,4 +483,9 @@ def _derive_chains(findings: list[Finding]) -> list[str]:
     return []
 
 
-SCANNER = AdvancedScanner()
+SCANNER = AdvancedScanner(
+    max_redirects=CONFIG.max_redirects,
+    max_response_bytes=CONFIG.max_response_bytes,
+    allowed_ports=set(CONFIG.allowed_scan_ports),
+    allow_loopback=CONFIG.allow_unverified_local_targets,
+)
