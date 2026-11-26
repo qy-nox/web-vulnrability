@@ -66,6 +66,7 @@ class FindingRecord(Base):
     confidence: Mapped[str] = mapped_column(String(16), nullable=False)
     cwe: Mapped[str | None] = mapped_column(String(16))
     cvss: Mapped[float | None] = mapped_column(Float)
+    cvss_vector: Mapped[str] = mapped_column(String(128), nullable=False)
     remediation: Mapped[str] = mapped_column(String(2048), nullable=False)
     evidence: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     scan: Mapped[ScanRecord] = relationship(back_populates="findings")

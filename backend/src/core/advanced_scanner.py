@@ -11,6 +11,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 from src.core.risk_scoring import score_findings
+from src.core.cvss_calculator import CVSSCalculator
 from src.utils.config import CONFIG
 from src.utils.url_guard import (
     SafeHTTPTransport,
@@ -27,6 +28,7 @@ class Finding:
     remediation: str
     confidence: str
     family: str
+    cvss_vector: str
     evidence: dict[str, str | int]
 
 
@@ -74,6 +76,7 @@ class Check(Protocol):
     cwe: str
     remediation: str
     family: str
+    cvss_vector: str
 
     async def run(self, context: ScanContext) -> list[Finding]: ...
 
@@ -87,6 +90,7 @@ class PassiveCheck:
     remediation: str
     family: str
     kind: str
+    cvss_vector: str
     value: str = ""
 
     async def run(self, context: ScanContext) -> list[Finding]:
@@ -133,6 +137,7 @@ class PassiveCheck:
             remediation=self.remediation,
             confidence=confidence,
             family=self.family,
+            cvss_vector=self.cvss_vector,
             evidence={
                 "url": url or str(response.url),
                 "response_status": response_status if response_status is not None else response.status_code,
@@ -285,14 +290,56 @@ def _inspect_tls(
 def _build_registry() -> list[Check]:
     checks: list[Check] = []
     header_checks = [
-        ("csp", "Content Security Policy missing", "content-security-policy", "medium", "CWE-693"),
-        ("hsts", "Strict Transport Security missing", "strict-transport-security", "medium", "CWE-319"),
-        ("xframe", "Frame protection header missing", "x-frame-options", "medium", "CWE-1021"),
-        ("xcontent", "Content type protection header missing", "x-content-type-options", "low", "CWE-693"),
-        ("referrer", "Referrer Policy missing", "referrer-policy", "low", "CWE-200"),
-        ("permissions", "Permissions Policy missing", "permissions-policy", "low", "CWE-693"),
+        (
+            "csp",
+            "Content Security Policy missing",
+            "content-security-policy",
+            "medium",
+            "CWE-693",
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:N/A:N",
+        ),
+        (
+            "hsts",
+            "Strict Transport Security missing",
+            "strict-transport-security",
+            "medium",
+            "CWE-319",
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:N/A:N",
+        ),
+        (
+            "xframe",
+            "Frame protection header missing",
+            "x-frame-options",
+            "medium",
+            "CWE-1021",
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:N/A:N",
+        ),
+        (
+            "xcontent",
+            "Content type protection header missing",
+            "x-content-type-options",
+            "low",
+            "CWE-693",
+            "CVSS:3.1/AV:N/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N",
+        ),
+        (
+            "referrer",
+            "Referrer Policy missing",
+            "referrer-policy",
+            "low",
+            "CWE-200",
+            "CVSS:3.1/AV:N/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N",
+        ),
+        (
+            "permissions",
+            "Permissions Policy missing",
+            "permissions-policy",
+            "low",
+            "CWE-693",
+            "CVSS:3.1/AV:N/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N",
+        ),
     ]
-    for check_id, title, header, severity, cwe in header_checks:
+    for check_id, title, header, severity, cwe, cvss_vector in header_checks:
         checks.append(
             PassiveCheck(
                 id=f"headers.{check_id}",
@@ -302,6 +349,7 @@ def _build_registry() -> list[Check]:
                 remediation=f"Configure the {header} response header for the application.",
                 family="security_headers",
                 kind="header",
+                cvss_vector=cvss_vector,
                 value=header,
             )
         )
@@ -315,6 +363,7 @@ def _build_registry() -> list[Check]:
                 remediation=f"Set the {flag} attribute on cookies that contain sensitive state.",
                 family="cookie_flags",
                 kind="cookie",
+                cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:N/A:N",
                 value=flag,
             )
         )
@@ -328,6 +377,7 @@ def _build_registry() -> list[Check]:
                 remediation="Allow only explicitly trusted origins and avoid credentialed wildcard policies.",
                 family="cors",
                 kind="cors",
+                cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:N",
             ),
             PassiveCheck(
                 id="tls.basics",
@@ -337,6 +387,7 @@ def _build_registry() -> list[Check]:
                 remediation="Use a currently supported TLS protocol and a valid certificate for the target hostname.",
                 family="tls",
                 kind="tls",
+                cvss_vector="CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",
             ),
         ]
     )
@@ -355,6 +406,11 @@ def _build_registry() -> list[Check]:
                 remediation=f"Restrict public access to {path} unless it is intentionally public.",
                 family="information_disclosure",
                 kind="exposed_path",
+                cvss_vector=(
+                    "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
+                    if path != "/robots.txt"
+                    else "CVSS:3.1/AV:P/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N"
+                ),
                 value=path,
             )
         )
@@ -367,6 +423,7 @@ def _build_registry() -> list[Check]:
             remediation="Remove or minimize server and framework version headers.",
             family="information_disclosure",
             kind="banner",
+            cvss_vector="CVSS:3.1/AV:N/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N",
         )
     )
     return checks
@@ -404,6 +461,7 @@ class AdvancedScanner:
         self.user_agent = user_agent
         self.allowed_ports = allowed_ports or {80, 443}
         self.allow_loopback = allow_loopback
+        self.cvss = CVSSCalculator()
 
     def checks_summary(self) -> dict[str, int]:
         return {
@@ -459,6 +517,8 @@ class AdvancedScanner:
                     await progress_callback(index, len(self.registry))
 
         serialized = [asdict(finding) for finding in findings]
+        for finding, payload in zip(findings, serialized, strict=True):
+            payload["cvss_score"] = self.cvss.calculate_base_score(finding.cvss_vector)
         risk = score_findings(serialized)
         chains = _derive_chains(findings)
         return ScanResult(
@@ -467,7 +527,10 @@ class AdvancedScanner:
             findings=copy.deepcopy(serialized),
             risk_flag=risk >= 7.0 or any(item.severity == "critical" for item in findings),
             risk_score=risk,
-            cvss_base=None,
+            cvss_base=max(
+                (float(item["cvss_score"]) for item in serialized),
+                default=None,
+            ),
             exploit_chain=chains,
         )
 

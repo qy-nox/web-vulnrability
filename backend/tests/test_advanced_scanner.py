@@ -46,6 +46,8 @@ def test_passive_checks_report_observed_evidence_and_only_get() -> None:
         for finding in findings
     )
     assert all(finding["cwe"].startswith("CWE-") for finding in findings)
+    assert all(finding["cvss_score"] > 0 for finding in findings)
+    assert result.cvss_base == max(finding["cvss_score"] for finding in findings)
     assert set(methods) == {"GET"}
     assert scanner.checks_summary() == {
         "implemented_count": 16,
@@ -84,6 +86,8 @@ def test_stored_findings_are_copied_and_risk_score_is_transparent() -> None:
         "title": "CSP missing",
         "severity": "high",
         "cwe": "CWE-693",
+        "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:N/A:N",
+        "cvss_score": 4.3,
         "evidence": {"url": "https://target.example", "response_status": 200},
     }
     async def verify_storage() -> None:

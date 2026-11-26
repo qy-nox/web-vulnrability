@@ -98,6 +98,7 @@ class DatabaseManager:
                         confidence=finding["confidence"],
                         cwe=finding.get("cwe"),
                         cvss=finding.get("cvss_score"),
+                        cvss_vector=finding["cvss_vector"],
                         remediation=finding["remediation"],
                         evidence=finding["evidence"],
                     )

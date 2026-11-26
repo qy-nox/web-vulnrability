@@ -25,6 +25,8 @@ def _result(target: str) -> ScanResult:
                 "title": "Content Security Policy missing",
                 "severity": "medium",
                 "cwe": "CWE-693",
+                "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:N/A:N",
+                "cvss_score": 4.3,
                 "confidence": "high",
                 "family": "security_headers",
                 "remediation": "Configure Content-Security-Policy.",
@@ -117,7 +119,8 @@ def test_scan_and_results_endpoints(monkeypatch) -> None:
     assert vulnerabilities.json()["count"] >= 1
     first = vulnerabilities.json()["items"][0]
     assert first["cwe"] == "CWE-693"
-    assert first["cvss_score"] is None
+    assert first["cvss_score"] == 4.3
+    assert first["cvss_vector"].startswith("CVSS:3.1/")
     assert client.get("/api/vulnerabilities?severity=invalid").status_code == 400
     filtered = client.get(
         f"/api/v1/vulnerabilities?scan_id={scan_id}&severity=medium&limit=1&offset=0"

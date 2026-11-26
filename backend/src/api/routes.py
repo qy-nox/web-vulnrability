@@ -44,6 +44,7 @@ def _finding_payload(finding: FindingRecord) -> dict[str, Any]:
         "family": finding.family,
         "confidence": finding.confidence,
         "cvss_score": finding.cvss,
+        "cvss_vector": finding.cvss_vector,
         "cwe": finding.cwe,
         "evidence": finding.evidence,
         "affected_parameter": finding.evidence.get("url"),
