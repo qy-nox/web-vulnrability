@@ -47,6 +47,14 @@ def _result(target: str) -> ScanResult:
 
 
 def test_health_and_checks_summary_endpoints() -> None:
+    root = unauthenticated_client.get("/")
+    assert root.status_code == 200
+    assert root.json() == {
+        "name": "Passive Web Vulnerability Scanner",
+        "version": "1.0.0",
+        "checks": 16,
+    }
+
     response = unauthenticated_client.get("/api/v1/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"

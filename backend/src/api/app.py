@@ -64,5 +64,4 @@ def root() -> dict[str, str | int]:
         "name": "Passive Web Vulnerability Scanner",
         "version": "1.0.0",
         "checks": summary["total_checks"],
-        "tiers": summary["tier_count"],
     }
