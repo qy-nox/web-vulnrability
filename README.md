@@ -4,7 +4,7 @@ An authorized-use-only passive scanner with **16 implemented checks** for securi
 
 ## Authorized use only
 
-Scan only systems you own or have explicit permission to assess. Before a scan, prove control of the target with a token served from `/.well-known/scanner-verify.txt` or a matching DNS TXT record. Private, loopback, link-local, reserved, and multicast addresses are rejected by default, DNS is revalidated at connection time, and redirects are checked individually. `ALLOW_UNVERIFIED_LOCAL_TARGETS` is a development-only loopback exception and is off by default.
+Scan only systems you own or have explicit permission to assess. Before a scan, prove control of the target with a token served from `/.well-known/scanner-verify.txt` or a matching DNS TXT record. Private, loopback, link-local, reserved, and multicast addresses are rejected by default, DNS is revalidated at connection time, and only same-origin redirects are followed. `ALLOW_UNVERIFIED_LOCAL_TARGETS` is a development-only loopback exception and is off by default.
 
 ## Run with Docker Compose
 

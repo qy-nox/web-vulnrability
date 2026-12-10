@@ -17,11 +17,11 @@ Ensure `.env` exists, includes `POSTGRES_DB`, `POSTGRES_USER`, and a non-empty `
 
 ## API returns 401 or 403
 
-Protected API calls need the raw API key in `X-API-Key`; WebSocket clients pass it as `api_key` query parameter. Configure the SHA-256 digest-to-role mapping in `API_KEY_HASHES`. Use `admin` or `analyst` to queue scans; `read-only` can only read.
+Protected API calls need the raw API key in `X-API-Key`. WebSocket connections use a short-lived ticket requested from `POST /api/v1/ws-ticket` with that header; the raw key should not be placed in a URL. Configure the SHA-256 digest-to-role mapping in `API_KEY_HASHES`. Use `admin` or `analyst` to queue scans; `read-only` can only read.
 
 ## A target is rejected
 
-The scanner accepts HTTP/HTTPS on configured ports (80/443 by default), rejects non-public IP ranges and validates each redirect. The target must serve the supplied token at `/.well-known/scanner-verify.txt` or publish `scanner-verify=<token>` in DNS TXT. `ALLOW_UNVERIFIED_LOCAL_TARGETS` is disabled by default and only permits loopback development targets when enabled.
+The scanner accepts HTTP/HTTPS on configured ports (80/443 by default), rejects non-public IP ranges, and follows only same-origin redirects. The target must serve the supplied token at `/.well-known/scanner-verify.txt` or publish `scanner-verify=<token>` in DNS TXT. `ALLOW_UNVERIFIED_LOCAL_TARGETS` is disabled by default and only permits loopback development targets when enabled.
 
 ## A scan stays queued, fails, or does not reach 100%
 
@@ -29,7 +29,7 @@ Check backend logs for the scan ID and inspect `GET /api/v1/scans/{scan_id}`. Sc
 
 ## WebSocket disconnects
 
-Connect to `ws(s)://<dashboard-host>/ws/alerts?api_key=<key>`. The frontend reconnects with backoff. The server sends heartbeats and answers a text `ping` with `pong`; it closes unauthenticated connections with code 4401.
+The frontend requests a ticket from `/api/v1/ws-ticket` before connecting to `ws(s)://<dashboard-host>/ws/alerts`. Tickets are single-use and expire after 30 seconds. The frontend reconnects with backoff. The server sends heartbeats and answers a text `ping` with `pong`; it closes unauthenticated connections with code 4401.
 
 ## Local test setup
 

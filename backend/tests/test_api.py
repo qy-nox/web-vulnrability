@@ -93,16 +93,30 @@ def test_api_key_authentication_and_role_restrictions() -> None:
 
 
 def test_websocket_requires_api_key() -> None:
-    try:
-        with unauthenticated_client.websocket_connect("/ws/alerts"):
-            raise AssertionError("unauthenticated WebSocket unexpectedly connected")
-    except WebSocketDisconnect as exc:
-        assert exc.code == 4401
+    for path in ("/ws/alerts", f"/ws/alerts?api_key={ADMIN_KEY}"):
+        with pytest.raises(WebSocketDisconnect) as exc:
+            with unauthenticated_client.websocket_connect(path):
+                raise AssertionError("unauthenticated WebSocket unexpectedly connected")
+        assert exc.value.code == 4401
 
-    with client.websocket_connect(f"/ws/alerts?api_key={ADMIN_KEY}") as websocket:
+    ticket_response = client.post("/api/v1/ws-ticket")
+    assert ticket_response.status_code == 200
+    ticket = ticket_response.json()["ticket"]
+
+    with client.websocket_connect(f"/ws/alerts?ticket={ticket}") as websocket:
         assert websocket.receive_json()["event"] == "connected"
         websocket.send_text("ping")
         assert websocket.receive_json() == {"event": "pong"}
+
+    try:
+        with client.websocket_connect(f"/ws/alerts?ticket={ticket}"):
+            raise AssertionError("reused WebSocket ticket unexpectedly connected")
+    except WebSocketDisconnect as exc:
+        assert exc.code == 4401
+
+
+def test_websocket_ticket_requires_api_key() -> None:
+    assert unauthenticated_client.post("/api/v1/ws-ticket").status_code == 401
 
 
 def test_scan_and_results_endpoints(monkeypatch: pytest.MonkeyPatch) -> None:

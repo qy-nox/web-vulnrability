@@ -17,7 +17,8 @@ Errors use FastAPI's JSON `detail` shape, for example `{"detail":"Invalid or mis
 | GET | `/api/v1/vulnerabilities` | Paginated findings; filter by scan and severity |
 | GET | `/api/v1/results` | Paginated result list |
 | GET | `/api/v1/report/{scan_id}?format=...` | JSON, CSV, HTML, or PDF report |
-| WS | `/ws/alerts?api_key=...` | Authenticated scan progress and finding events |
+| POST | `/api/v1/ws-ticket` | Create a short-lived WebSocket authentication ticket |
+| WS | `/ws/alerts?ticket=...` | Authenticated scan progress and finding events |
 
 ### Queue and monitor a scan
 
@@ -35,7 +36,7 @@ It responds `202 Accepted`:
 
 Poll `GET /api/v1/scans/{scan_id}` for `status` (`queued`, `running`, `completed`, or `failed`) and integer `progress` from 0 to 100. Scan requests require target ownership proof; the token must be served from `/.well-known/scanner-verify.txt` or appear in a matching DNS TXT record. The API also enforces request rate, concurrency, per-scan time, response-size, redirect, target-port, and batch-size limits from configuration.
 
-Batch requests accept `{"urls":[...],"verification_token":"..."}`. Every result includes `target` and `status`, plus `scan_id` when queued or a generic `error` when rejected.
+Batch requests accept `{"urls":[...],"verification_token":"..."}`. Every result includes `target` and `status`, plus `scan_id` when queued or a generic `error` when rejected. The scanner follows only same-origin redirects so a verified target cannot redirect the scan to an unverified host.
 
 ### Pagination and filters
 
@@ -53,7 +54,7 @@ Report formats are `json` (default), `csv`, `html`, and `pdf`. A missing scan re
 
 ### WebSocket events
 
-Connect to `/ws/alerts?api_key=<raw-api-key>`. Events include `connected`, `heartbeat`, `scan_status`, `scan_progress`, `scan_completed`, and `finding`. Send text `ping` to receive `{"event":"pong"}`. The endpoint detects client disconnects and unregisters its event queue.
+Request a ticket with `POST /api/v1/ws-ticket` and the `X-API-Key` header, then connect to `/ws/alerts?ticket=<ticket>`. Tickets expire after 30 seconds and are single-use, so raw API keys never appear in WebSocket URLs or access logs. Events include `connected`, `heartbeat`, `scan_status`, `scan_progress`, `scan_completed`, and `finding`. Send text `ping` to receive `{"event":"pong"}`. The endpoint detects client disconnects and unregisters its event queue.
 
 ### Deprecated aliases
 
