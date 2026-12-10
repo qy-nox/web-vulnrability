@@ -25,17 +25,48 @@ export default function RealTimeMonitor({ apiKey }: Props): JSX.Element {
     let retryTimer = 0;
     let retryDelay = 1000;
     let socket: WebSocket | undefined;
+    let ticketRequest: AbortController | undefined;
 
     const append = (message: string): void => {
       setEvents((current) => [...current, { at: new Date().toLocaleTimeString(), message }].slice(-MAX_EVENTS));
     };
 
-    const connect = (): void => {
+    const scheduleReconnect = (): void => {
+      retryTimer = window.setTimeout(connect, retryDelay);
+      retryDelay = Math.min(retryDelay * 2, 30_000);
+    };
+
+    const connect = async (): Promise<void> => {
       if (stopped) return;
-      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const socketUrl = `${protocol}//${window.location.host}/ws/alerts?api_key=${encodeURIComponent(apiKey)}`;
-      socket = new WebSocket(socketUrl);
       setConnection("Connecting");
+      ticketRequest = new AbortController();
+      try {
+        const response = await fetch("/api/v1/ws-ticket", {
+          method: "POST",
+          headers: { "X-API-Key": apiKey },
+          signal: ticketRequest.signal,
+        });
+        if (!response.ok) throw new Error(`Ticket request failed (${response.status})`);
+        const payload: unknown = await response.json();
+        if (
+          !payload ||
+          typeof payload !== "object" ||
+          !("ticket" in payload) ||
+          typeof payload.ticket !== "string"
+        ) {
+          throw new Error("Ticket response is invalid");
+        }
+        if (stopped) return;
+
+        const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+        const socketUrl = `${protocol}//${window.location.host}/ws/alerts?ticket=${encodeURIComponent(payload.ticket)}`;
+        socket = new WebSocket(socketUrl);
+      } catch {
+        if (stopped) return;
+        setConnection("Connection error; reconnecting");
+        scheduleReconnect();
+        return;
+      }
       socket.onopen = () => {
         retryDelay = 1000;
         setConnection("Connected");
@@ -49,8 +80,7 @@ export default function RealTimeMonitor({ apiKey }: Props): JSX.Element {
       socket.onclose = () => {
         setConnection("Disconnected; reconnecting");
         if (stopped) return;
-        retryTimer = window.setTimeout(connect, retryDelay);
-        retryDelay = Math.min(retryDelay * 2, 30_000);
+        scheduleReconnect();
       };
     };
 
@@ -58,6 +88,7 @@ export default function RealTimeMonitor({ apiKey }: Props): JSX.Element {
     return () => {
       stopped = true;
       window.clearTimeout(retryTimer);
+      ticketRequest?.abort();
       socket?.close();
     };
   }, [apiKey]);

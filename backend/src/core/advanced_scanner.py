@@ -94,6 +94,23 @@ class Check(Protocol):
     async def run(self, context: ScanContext) -> list[Finding]: ...
 
 
+def _same_origin(first_url: str, second_url: str) -> bool:
+    def origin(url: str) -> tuple[str, str, int] | None:
+        parsed = urlsplit(url)
+        scheme = parsed.scheme.lower()
+        hostname = parsed.hostname
+        if scheme not in {"http", "https"} or hostname is None:
+            return None
+        try:
+            port = parsed.port or (443 if scheme == "https" else 80)
+        except ValueError:
+            return None
+        return scheme, hostname.lower(), port
+
+    first_origin = origin(first_url)
+    return first_origin is not None and first_origin == origin(second_url)
+
+
 @dataclass(frozen=True)
 class PassiveCheck:
     id: str
@@ -542,7 +559,10 @@ class AdvancedScanner:
                 location = response.headers.get("location")
                 if not location:
                     break
-                checked_target = urljoin(checked_target, location)
+                redirect_target = urljoin(checked_target, location)
+                if not _same_origin(target, redirect_target):
+                    break
+                checked_target = redirect_target
                 context.target = checked_target
             for index, check in enumerate(self.registry, start=1):
                 findings.extend(await check.run(context))

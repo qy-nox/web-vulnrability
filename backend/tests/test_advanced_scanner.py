@@ -78,6 +78,27 @@ def test_scanner_uses_custom_agent_redirect_limit_and_response_cap() -> None:
     assert all(len(str(finding["evidence"]["observed"])) <= 500 for finding in result.findings)
 
 
+def test_scanner_does_not_follow_cross_origin_redirects() -> None:
+    requested_hosts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested_hosts.append(request.url.host)
+        return httpx.Response(
+            302,
+            headers={"location": "https://other.example/"},
+            request=request,
+        )
+
+    scanner = AdvancedScanner(
+        transport=httpx.MockTransport(handler),
+        max_redirects=1,
+    )
+    asyncio.run(scanner.scan_target("https://target.example/"))
+
+    assert requested_hosts
+    assert set(requested_hosts) == {"target.example"}
+
+
 def test_stored_findings_are_copied_and_risk_score_is_transparent() -> None:
     evidence: dict[str, str | int] = {
         "url": "https://target.example",

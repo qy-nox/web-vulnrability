@@ -1,15 +1,37 @@
 import asyncio
 import logging
+import secrets
+import time
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, WebSocket
+from fastapi import APIRouter, Depends, WebSocket
 from starlette.websockets import WebSocketDisconnect
 
-from src.api.auth import authenticate_api_key
+from src.api.auth import Principal, require_auth
 from src.api.broadcaster import BROADCASTER
+from src.api.rate_limit import enforce_rate_limit
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+_TICKET_TTL_SECONDS = 30.0
+_websocket_tickets: dict[str, float] = {}
+
+
+@router.post("/api/v1/ws-ticket")
+async def create_websocket_ticket(
+    _: None = Depends(enforce_rate_limit),
+    _principal: Principal = Depends(require_auth),
+) -> dict[str, str]:
+    now = time.monotonic()
+    expired_tickets = [
+        ticket for ticket, expires_at in _websocket_tickets.items() if expires_at <= now
+    ]
+    for ticket in expired_tickets:
+        del _websocket_tickets[ticket]
+
+    ticket = secrets.token_urlsafe(32)
+    _websocket_tickets[ticket] = now + _TICKET_TTL_SECONDS
+    return {"ticket": ticket}
 
 
 async def _send_json(websocket: WebSocket, payload: dict[str, Any]) -> bool:
@@ -23,9 +45,9 @@ async def _send_json(websocket: WebSocket, payload: dict[str, Any]) -> bool:
 
 @router.websocket("/ws/alerts")
 async def alerts_socket(websocket: WebSocket) -> None:
-    try:
-        authenticate_api_key(websocket.query_params.get("api_key"))
-    except HTTPException:
+    ticket = websocket.query_params.get("ticket")
+    expires_at = _websocket_tickets.pop(ticket, None) if ticket else None
+    if expires_at is None or expires_at <= time.monotonic():
         await websocket.close(code=4401)
         return
 
